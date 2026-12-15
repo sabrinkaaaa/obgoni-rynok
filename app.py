@@ -78,7 +78,7 @@ def show_metrics(places, rule, hold):
 def check_new_data():
     # Запоминаем правило, с которым открыли новые данные: если его потом изменят,
     # проверка уже не честная и нужно предупредить. Новые данные открываются сразу
-    # по всем акциям, потому что их показывает и таблица по всем акциям.
+    # по всем акциям, потому что их показывает и таблица по выбранным акциям.
     st.session_state.checked_rule = current_rule()
 
 
@@ -92,12 +92,13 @@ def beats_hold(rule, hold):
     return rule["total_return"] > hold["total_return"]
 
 
-def all_stocks_table(rule, cash, fee, show_new):
+def stocks_table(tickers, rule, cash, fee, show_new):
     periods = {"old": "Старые"}
     if show_new:
         periods["new"] = "Новые"
     rows = []
-    for ticker, name in STOCKS.items():
+    for ticker in tickers:
+        name = STOCKS[ticker]
         if not price_file(ticker).exists():
             continue
         results = test_rule(read_prices(ticker), rule, cash, fee)
@@ -178,6 +179,10 @@ if "preset" not in st.session_state:
 with st.sidebar:
     st.header("Настройки")
     ticker = st.selectbox("Акция", list(STOCKS), format_func=lambda t: f"{STOCKS[t]} ({t})")
+    tickers = st.multiselect(
+        "Акции для сравнения", list(STOCKS), default=list(STOCKS), key="tickers",
+        format_func=lambda t: f"{STOCKS[t]} ({t})",
+        help="На этих акциях правило проверяется в таблице внизу страницы.")
     st.selectbox("Правило", list(PRESETS) + [CUSTOM_RULE], key="preset", on_change=apply_preset)
     condition_inputs("buy", "Покупать, когда…")
     condition_inputs("sell", "Продавать, когда…")
@@ -261,14 +266,18 @@ for condition, value in rule.values():
         averages[value] = sma(prices["close"], value)[old]
 st.plotly_chart(price_chart(old_prices, rule_result["trades"], averages))
 
-st.subheader("Это правило на всех акциях")
+st.subheader("Это правило на выбранных акциях")
 st.write("Если правило обгоняет «купил и держи» только на одной акции, это может быть "
-         "везением. Если на большинстве, это уже довод в его пользу.")
-stocks = all_stocks_table(rule, cash, fee / 100, show_new=checked_rule is not None)
-st.write(wins_text(stocks, "Старые"))
-if checked_rule is not None:
-    st.write(wins_text(stocks, "Новые"))
-st.dataframe(stocks, hide_index=True)
+         "везением. Если на большинстве, это уже довод в его пользу. "
+         "Список акций можно изменить слева, в поле «Акции для сравнения».")
+if not tickers:
+    st.write("Акции для сравнения не выбраны.")
+else:
+    stocks = stocks_table(tickers, rule, cash, fee / 100, show_new=checked_rule is not None)
+    st.write(wins_text(stocks, "Старые"))
+    if checked_rule is not None:
+        st.write(wins_text(stocks, "Новые"))
+    st.dataframe(stocks, hide_index=True)
 
 st.subheader("Сделки")
 if rule_result["trades"].empty:

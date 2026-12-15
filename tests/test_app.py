@@ -50,6 +50,17 @@ def test_check_on_new_data():
     assert "уже видели новые данные" in app.warning[0].value
 
 
+def test_user_chooses_stocks():
+    app = start_app()
+    app.multiselect(key="tickers").set_value(["SBER", "GAZP", "LKOH"]).run()
+    assert not app.exception
+    assert list(stocks_table(app)["Акция"]) == ["Сбербанк (SBER)", "Газпром (GAZP)", "Лукойл (LKOH)"]
+
+    app.multiselect(key="tickers").set_value([]).run()
+    assert not app.exception
+    assert "Акции для сравнения не выбраны." in [text.value for text in app.markdown]
+
+
 def test_changed_rule_becomes_custom():
     app = start_app()
     app.number_input(key="buy_value").set_value(50).run()
