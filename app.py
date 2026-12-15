@@ -168,7 +168,8 @@ def trades_table(trades):
     })
 
 
-st.set_page_config(page_title="Обгони рынок", layout="wide")
+# Без expanded Streamlit прячет настройки в узком окне, и их не сразу находят.
+st.set_page_config(page_title="Обгони рынок", layout="wide", initial_sidebar_state="expanded")
 
 if "preset" not in st.session_state:
     st.session_state.preset = DEFAULT_PRESET
