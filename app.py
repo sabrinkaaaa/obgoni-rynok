@@ -62,8 +62,7 @@ def money(value):
     return f"{value:,.2f}".replace(",", " ").replace(".", ",")
 
 
-def show_metrics(rule, hold):
-    columns = st.columns(4)
+def show_metrics(places, rule, hold):
     rows = [
         ("Доходность", percent(rule["total_return"]), percent(hold["total_return"])),
         ("Коэффициент Шарпа", f"{rule['sharpe']:.2f}".replace(".", ","),
@@ -71,18 +70,40 @@ def show_metrics(rule, hold):
         ("Максимальная просадка", percent(rule["max_drawdown"]), percent(hold["max_drawdown"])),
         ("Число сделок", str(rule["trades"]), str(hold["trades"])),
     ]
-    for column, (label, rule_value, hold_value) in zip(columns, rows):
-        column.metric(label, rule_value)
-        column.caption(f"Купил и держи: {hold_value}")
+    for place, (label, rule_value, hold_value) in zip(places, rows):
+        place.metric(label, rule_value)
+        place.caption(f"Купил и держи: {hold_value}")
 
 
-def equity_chart(rule_equity, hold_equity):
+def check_new_data(ticker):
+    # Запоминаем правило, с которым открыли новые данные: если его потом изменят,
+    # проверка уже не честная и нужно предупредить.
+    st.session_state.checked[ticker] = current_rule()
+
+
+def beats_hold(rule, hold):
+    return rule["total_return"] > hold["total_return"]
+
+
+def confirmation(old_won, new_won):
+    result = "обогнало" if new_won else "проиграло"
+    if old_won == new_won:
+        return f"Результат подтвердился: на новых данных правило снова {result} «купил и держи»"
+    return f"Результат не подтвердился: на новых данных правило {result} «купил и держи»"
+
+
+def period_dates(period_prices):
+    first, last = period_prices["date"].iloc[0], period_prices["date"].iloc[-1]
+    return f"с {first:%d.%m.%Y} по {last:%d.%m.%Y}"
+
+
+def equity_chart(rule_equity, hold_equity, title):
     figure = go.Figure()
     figure.add_scatter(x=rule_equity.index, y=rule_equity, name="Правило",
                        line={"color": RULE_COLOR})
     figure.add_scatter(x=hold_equity.index, y=hold_equity, name="Купил и держи",
                        line={"color": HOLD_COLOR})
-    figure.update_layout(title="Сколько стоит счёт", yaxis_title="Рублей",
+    figure.update_layout(title=title, yaxis_title="Рублей",
                          hovermode="x unified", legend={"orientation": "h", "y": -0.15})
     return figure
 
@@ -159,23 +180,50 @@ rule = current_rule()
 buy_signal = condition_met(prices, *rule["buy"])
 sell_signal = condition_met(prices, *rule["sell"])
 results = run_periods(prices, buy_signal, sell_signal, cash, fee / 100)
-old, _ = split_periods(prices)
+old, new = split_periods(prices)
 old_prices = prices[old]
 rule_result = results["old"]["rule"]
 hold_result = results["old"]["hold"]
 rule_metrics = metrics(rule_result)
 hold_metrics = metrics(hold_result)
+old_won = beats_hold(rule_metrics, hold_metrics)
 
-if rule_metrics["total_return"] > hold_metrics["total_return"]:
+if old_won:
     st.success("Правило обогнало «купил и держи»")
 else:
     st.error("Правило проиграло «купил и держи»")
 
-first, last = old_prices["date"].iloc[0], old_prices["date"].iloc[-1]
-st.caption(f"Старые данные: с {first:%d.%m.%Y} по {last:%d.%m.%Y}")
-show_metrics(rule_metrics, hold_metrics)
+if "checked" not in st.session_state:
+    st.session_state.checked = {}
+checked_rule = st.session_state.checked.get(ticker)
 
-st.plotly_chart(equity_chart(rule_result["equity"], hold_result["equity"]))
+if checked_rule is None:
+    st.caption(f"Старые данные: {period_dates(old_prices)}")
+    show_metrics(st.columns(4), rule_metrics, hold_metrics)
+    st.button("Проверить на новых данных", type="primary", key="check",
+              on_click=check_new_data, args=(ticker,))
+else:
+    new_rule_metrics = metrics(results["new"]["rule"])
+    new_hold_metrics = metrics(results["new"]["hold"])
+    if checked_rule != rule:
+        st.warning("Вы уже видели новые данные и после этого изменили правило. "
+                   "Проверка больше не такая честная: правило можно невольно "
+                   "подогнать и под новые данные.")
+    st.info(confirmation(old_won, beats_hold(new_rule_metrics, new_hold_metrics)))
+    old_column, new_column = st.columns(2)
+    for column, title, period_prices, period_rule, period_hold in [
+        (old_column, "Старые данные", old_prices, rule_metrics, hold_metrics),
+        (new_column, "Новые данные", prices[new], new_rule_metrics, new_hold_metrics),
+    ]:
+        column.subheader(title)
+        column.caption(period_dates(period_prices))
+        show_metrics([column] * 4, period_rule, period_hold)
+
+st.plotly_chart(equity_chart(rule_result["equity"], hold_result["equity"],
+                             "Сколько стоит счёт: старые данные"))
+if checked_rule is not None:
+    st.plotly_chart(equity_chart(results["new"]["rule"]["equity"], results["new"]["hold"]["equity"],
+                                 "Сколько стоит счёт: новые данные"))
 
 # Средние считаем по всей истории, чтобы в начале периода они уже были известны.
 averages = {}

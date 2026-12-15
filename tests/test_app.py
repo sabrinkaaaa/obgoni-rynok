@@ -27,6 +27,21 @@ def test_rule_without_trades():
     assert app.metric[3].value == "0"
 
 
+def test_check_on_new_data():
+    app = start_app()
+    assert not app.warning
+    app.button(key="check").click().run()
+    assert not app.exception
+    assert "Новые данные" in [header.value for header in app.subheader]
+    assert len(app.metric) == 8
+    assert app.info[0].value.startswith("Результат")
+    assert not app.warning
+
+    # После проверки правило изменили: нужно предупредить.
+    app.number_input(key="buy_value").set_value(50).run()
+    assert "уже видели новые данные" in app.warning[0].value
+
+
 def test_changed_rule_becomes_custom():
     app = start_app()
     app.number_input(key="buy_value").set_value(50).run()
