@@ -62,6 +62,12 @@ def money(value):
     return f"{value:,.2f}".replace(",", " ").replace(".", ",")
 
 
+def price(value):
+    # У дешёвых акций (Россети, РусГидро) цена меньше рубля, двух знаков после запятой мало.
+    digits = 2 if value >= 10 else 4
+    return f"{value:,.{digits}f}".replace(",", " ").replace(".", ",")
+
+
 def show_metrics(places, rule, hold):
     rows = [
         ("Доходность", percent(rule["total_return"]), percent(hold["total_return"])),
@@ -115,7 +121,7 @@ def stocks_table(tickers, rule, cash, fee, show_new):
 
 def wins_text(table, title):
     wins = (table[f"{title}: обогнало"] == "да").sum()
-    return f"{title} данные: правило обогнало «купил и держи» на {wins} из {len(table)} акций"
+    return f"{title} данные: правило обогнало «купил и держи»: {wins} из {len(table)}"
 
 
 def confirmation(old_won, new_won):
@@ -161,9 +167,9 @@ def price_chart(prices, trades, averages):
 def trades_table(trades):
     return pd.DataFrame({
         "Дата покупки": trades["buy_date"].dt.strftime("%d.%m.%Y"),
-        "Цена покупки": trades["buy_price"].map(money),
+        "Цена покупки": trades["buy_price"].map(price),
         "Дата продажи": trades["sell_date"].dt.strftime("%d.%m.%Y").fillna("ещё не продана"),
-        "Цена продажи": trades["sell_price"].map(money),
+        "Цена продажи": trades["sell_price"].map(price),
         "Результат, ₽": trades["profit"].map(money),
         "Результат, %": trades["profit_pct"].map(percent),
     })
