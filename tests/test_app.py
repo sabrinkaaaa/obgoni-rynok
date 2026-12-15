@@ -32,7 +32,7 @@ def test_rule_without_trades():
 
 
 def stocks_table(app):
-    return next(table.value for table in app.dataframe if "Акция" in table.value.columns)
+    return next(table.value for table in app.table if "Акция" in table.value.columns)
 
 
 def test_check_on_new_data():
@@ -59,6 +59,10 @@ def test_user_chooses_stocks():
     app.multiselect(key="tickers").set_value(["SBER", "GAZP", "LKOH"]).run()
     assert not app.exception
     assert list(stocks_table(app)["Акция"]) == ["Сбербанк (SBER)", "Газпром (GAZP)", "Лукойл (LKOH)"]
+
+    app.button(key="select_all").click().run()
+    assert app.multiselect(key="tickers").value == list(STOCKS)
+    assert len(stocks_table(app)) == len(STOCKS)
 
     app.multiselect(key="tickers").set_value([]).run()
     assert not app.exception

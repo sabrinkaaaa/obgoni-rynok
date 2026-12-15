@@ -1,2 +1,6 @@
 [browser]
 gatherUsageStats = false
+
+# Убирает английское меню разработчика и кнопку Deploy в правом верхнем углу.
+[client]
+toolbarMode = "minimal"

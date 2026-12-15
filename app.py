@@ -16,6 +16,10 @@ UP_COLOR = "#2a9d3a"
 DOWN_COLOR = "#d1342f"
 CHART_KINDS = ["Линия", "Свечи", "Бары"]
 TIMEFRAMES = {"День": None, "Неделя": "W", "Месяц": "M", "Квартал": "Q"}
+# У Streamlit и Plotly нет перевода на русский: панель кнопок над графиком
+# подписана по-английски, поэтому её скрываем. Приближать можно и без неё:
+# выделить участок мышью, двойной щелчок возвращает весь график.
+CHART_CONFIG = {"displayModeBar": False}
 
 
 @st.cache_data
@@ -151,6 +155,10 @@ def check_new_data():
     st.session_state.checked_rule = current_rule()
 
 
+def select_all_stocks():
+    st.session_state.tickers = list(STOCKS)
+
+
 def test_rule(prices, rule, cash, fee):
     buy_signal = side_signal(prices, rule["buy"])
     sell_signal = side_signal(prices, rule["sell"])
@@ -210,10 +218,10 @@ def russian_dates(figure):
 
 def equity_chart(rule_equity, hold_equity, title):
     figure = go.Figure()
-    figure.add_scatter(x=rule_equity.index, y=rule_equity, name="Правило",
-                       line={"color": RULE_COLOR})
-    figure.add_scatter(x=hold_equity.index, y=hold_equity, name="Купил и держи",
-                       line={"color": HOLD_COLOR})
+    for equity, name, color in [(rule_equity, "Правило", RULE_COLOR),
+                                (hold_equity, "Купил и держи", HOLD_COLOR)]:
+        figure.add_scatter(x=equity.index, y=equity, name=name, line={"color": color},
+                           hovertemplate=f"{name}: %{{y:,.0f}} ₽<extra></extra>")
     # Без separators и tickformat Plotly пишет «700k» и десятичную точку.
     figure.update_layout(title=title, yaxis_title="Рублей", separators=", ",
                          yaxis_tickformat=",.0f", hovermode="x unified",
@@ -225,28 +233,35 @@ def price_chart(prices, trades, averages, kind, timeframe):
     last_day = prices["date"].iloc[-1]
     if TIMEFRAMES[timeframe]:
         prices = resample_prices(prices, TIMEFRAMES[timeframe])
+    # Подсказки при наведении задаём сами: иначе Plotly пишет open, high, low, close
+    # и показывает цены с лишними знаками. Знаков столько же, сколько в таблице сделок.
+    digits = ",.2f" if prices["close"].iloc[-1] >= 10 else ",.4f"
     figure = go.Figure()
-    if kind == "Свечи":
-        figure.add_candlestick(x=prices["date"], open=prices["open"], high=prices["high"],
-                               low=prices["low"], close=prices["close"], name="Цена",
-                               increasing_line_color=UP_COLOR, decreasing_line_color=DOWN_COLOR)
-    elif kind == "Бары":
-        figure.add_ohlc(x=prices["date"], open=prices["open"], high=prices["high"],
-                        low=prices["low"], close=prices["close"], name="Цена",
-                        increasing_line_color=UP_COLOR, decreasing_line_color=DOWN_COLOR)
+    if kind in ("Свечи", "Бары"):
+        add_trace = figure.add_candlestick if kind == "Свечи" else figure.add_ohlc
+        add_trace(x=prices["date"], open=prices["open"], high=prices["high"],
+                  low=prices["low"], close=prices["close"], name="Цена",
+                  increasing_line_color=UP_COLOR, decreasing_line_color=DOWN_COLOR,
+                  hovertemplate=(f"Открытие: %{{open:{digits}}}<br>Максимум: %{{high:{digits}}}<br>"
+                                 f"Минимум: %{{low:{digits}}}<br>Закрытие: %{{close:{digits}}}"
+                                 "<extra></extra>"))
     else:
         figure.add_scatter(x=prices["date"], y=prices["close"], name="Цена закрытия",
-                           line={"color": "#444444", "width": 1})
+                           line={"color": "#444444", "width": 1},
+                           hovertemplate=f"Цена закрытия: %{{y:{digits}}}<extra></extra>")
     for days, line in averages.items():
-        figure.add_scatter(x=line.index, y=line, name=f"Средняя за {days} дн.",
-                           line={"width": 1.5})
-    figure.add_scatter(x=trades["buy_date"], y=trades["buy_price"], mode="markers",
-                       name="Покупка", marker={"symbol": "triangle-up", "size": 11, "color": UP_COLOR,
-                                                "line": {"width": 1, "color": "#222222"}})
+        name = f"Средняя за {days} дн."
+        figure.add_scatter(x=line.index, y=line, name=name, line={"width": 1.5},
+                           hovertemplate=f"{name}: %{{y:{digits}}}<extra></extra>")
     closed = trades[~trades["is_open"]]
-    figure.add_scatter(x=closed["sell_date"], y=closed["sell_price"], mode="markers",
-                       name="Продажа", marker={"symbol": "triangle-down", "size": 11, "color": DOWN_COLOR,
-                                                 "line": {"width": 1, "color": "#222222"}})
+    for dates, values, name, symbol, color in [
+        (trades["buy_date"], trades["buy_price"], "Покупка", "triangle-up", UP_COLOR),
+        (closed["sell_date"], closed["sell_price"], "Продажа", "triangle-down", DOWN_COLOR),
+    ]:
+        figure.add_scatter(x=dates, y=values, mode="markers", name=name,
+                           marker={"symbol": symbol, "size": 11, "color": color,
+                                   "line": {"width": 1, "color": "#222222"}},
+                           hovertemplate=f"{name} %{{x|%d.%m.%Y}}: %{{y:{digits}}}<extra></extra>")
     # У свечей Plotly по умолчанию рисует под графиком второй ползунок дат, он лишний:
     # период выбирается ползунком над графиком.
     figure.update_layout(title="Цена и сделки", yaxis_title="Рублей за акцию", separators=", ",
@@ -310,7 +325,9 @@ with st.expander("Настройки", expanded=True):
                                     step=10_000)
     fee = fee_column.number_input("Комиссия за сделку, %", min_value=0.0, max_value=1.0,
                                   value=0.05, step=0.01, format="%.2f")
-    update_clicked = update_column.button("Обновить цены с биржи")
+    update_clicked = update_column.button(
+        "Обновить цены", key="update",
+        help="Скачать свежие цены этой акции с Московской биржи. Нужен интернет.")
 
     buy_column, sell_column = st.columns(2)
     with buy_column:
@@ -320,8 +337,12 @@ with st.expander("Настройки", expanded=True):
 
     tickers = st.multiselect(
         "Акции для сравнения", list(STOCKS), default=list(STOCKS), key="tickers",
-        format_func=lambda t: f"{STOCKS[t]} ({t})",
+        format_func=lambda t: f"{STOCKS[t]} ({t})", placeholder="Выберите акции",
+        # Встроенный пункт «Select all» не переводится, вместо него своя кнопка.
+        select_all=False,
         help="На этих акциях правило проверяется в таблице внизу страницы.")
+    st.button("Выбрать все акции", key="select_all", on_click=select_all_stocks,
+              disabled=len(tickers) == len(STOCKS))
 
 if update_clicked:
     try:
@@ -392,11 +413,12 @@ if checked_rule is not None:
                                        results["new"]["hold"]["equity"],
                                        "Сколько стоит счёт: новые данные"))
 for figure in equity_figures:
-    st.plotly_chart(figure)
+    st.plotly_chart(figure, config=CHART_CONFIG)
 
 st.subheader("График цены")
 st.caption("Вид, свеча и период меняют только этот график. Правило всегда считается "
-           "по дневным ценам за весь период.")
+           "по дневным ценам за весь период. Чтобы приблизить график, выделите участок мышью; "
+           "двойной щелчок возвращает весь график.")
 kind_column, timeframe_column = st.columns(2)
 kind = kind_column.radio("Вид графика", CHART_KINDS, horizontal=True, key="chart_kind")
 timeframe = timeframe_column.radio("Одна свеча", list(TIMEFRAMES), horizontal=True,
@@ -428,7 +450,7 @@ if chart_prices.empty:
     st.write("В выбранном периоде нет торговых дней.")
 else:
     price_figure = price_chart(chart_prices, chart_trades, averages, kind, timeframe)
-    st.plotly_chart(price_figure)
+    st.plotly_chart(price_figure, config=CHART_CONFIG)
 
 st.subheader("Это правило на выбранных акциях")
 st.write("Если правило обгоняет «купил и держи» только на одной акции, это может быть "
@@ -445,14 +467,16 @@ else:
         wins.append(wins_text(stocks, "Новые"))
     for line in wins:
         st.write(line)
-    st.dataframe(stocks, hide_index=True)
+    # Простая таблица, а не st.dataframe: у интерактивной таблицы меню и подсказки
+    # на английском. Сделки и так можно скачать кнопкой.
+    st.table(stocks, hide_index=True)
     stocks_report = wins + [stocks]
 
 st.subheader("Сделки")
 if rule_result["trades"].empty:
     st.write("Правило не совершило ни одной сделки.")
 else:
-    st.dataframe(trades_table(rule_result["trades"]), hide_index=True)
+    st.table(trades_table(rule_result["trades"]), hide_index=True, height=420)
 
 source = (f"Источник цен: Московская биржа (ISS API), дневные свечи {STOCKS[ticker]} "
           f"с {prices['date'].iloc[0]:%d.%m.%Y} по {prices['date'].iloc[-1]:%d.%m.%Y}. "

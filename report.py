@@ -29,7 +29,9 @@ def make_report(title, sections):
                 # Библиотеку графиков встраиваем один раз (около 4,5 МБ),
                 # чтобы отчёт открывался и без интернета.
                 parts.append(item.to_html(full_html=False, include_plotlyjs=not plotly_added,
-                                          default_height=500))
+                                          default_height=500,
+                                          # Кнопки над графиком подписаны по-английски.
+                                          config={"displayModeBar": False}))
                 plotly_added = True
     body = "\n".join(parts)
     return (f"<!DOCTYPE html>\n<html lang=\"ru\">\n<head>\n<meta charset=\"utf-8\">\n"
