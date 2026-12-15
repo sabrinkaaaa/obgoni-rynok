@@ -11,10 +11,13 @@ from matplotlib.ticker import FuncFormatter
 
 from prices import resample_prices
 
-RULE_COLOR = "#1f6fb4"
-HOLD_COLOR = "#9a9a9a"
-UP_COLOR = "#2a9d3a"
-DOWN_COLOR = "#d1342f"
+# Цвета как у TradingView: графики на сайте рисует его библиотека, и PDF выглядит так же.
+RULE_COLOR = "#2962ff"
+HOLD_COLOR = "#9598a1"
+UP_COLOR = "#26a69a"
+DOWN_COLOR = "#ef5350"
+# Правило может использовать до шести разных средних.
+AVERAGE_COLORS = ["#ff9800", "#ab47bc", "#795548", "#e91e63", "#00bcd4", "#607d8b"]
 # Шрифт с русскими буквами берём из matplotlib, чтобы не хранить его в репозитории.
 FONTS_DIR = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
 
@@ -67,8 +70,8 @@ def pdf_price_chart(prices, trades, averages, kind, period):
             # Маркеры 0 и 1 в matplotlib - чёрточки влево и вправо: открытие и закрытие бара.
             axes.scatter(prices["date"], prices["open"], marker=0, c=colors, s=20)
             axes.scatter(prices["date"], prices["close"], marker=1, c=colors, s=20)
-    for days, line in averages.items():
-        axes.plot(line.index, line, linewidth=1.2, label=f"Средняя за {days} дн.")
+    for (days, line), color in zip(averages.items(), AVERAGE_COLORS):
+        axes.plot(line.index, line, color=color, linewidth=1.2, label=f"Средняя за {days} дн.")
     closed = trades[~trades["is_open"]]
     axes.scatter(trades["buy_date"], trades["buy_price"], marker="^", s=40, color=UP_COLOR,
                  edgecolors="#222222", linewidths=0.6, zorder=3, label="Покупка")

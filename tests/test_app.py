@@ -41,9 +41,12 @@ def test_check_on_new_data():
     assert not app.warning
     assert len(stocks_table(app)) == len(STOCKS)
     assert not any(column.startswith("Новые") for column in stocks_table(app).columns)
+    # Графики: счёт на старых данных и цена.
+    assert len(app.get("iframe")) == 2
 
     app.button(key="check").click().run()
     assert not app.exception
+    assert len(app.get("iframe")) == 3
     assert "Новые данные" in [header.value for header in app.subheader]
     assert "Новые: обогнало" in stocks_table(app).columns
     assert len(app.metric) == 8

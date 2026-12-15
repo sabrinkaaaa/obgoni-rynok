@@ -1,24 +1,20 @@
 from functools import partial
 
 import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
 
 from backtest import TEST_YEARS, metrics, run_periods, split_periods
-from prices import (STOCKS, find_big_jumps, load_prices, price_file, resample_prices,
-                    update_prices)
-from report import (DOWN_COLOR, HOLD_COLOR, RULE_COLOR, UP_COLOR, make_report, pdf_equity_chart,
-                    pdf_price_chart)
+from charts import chart_html, equity_chart_data, price_chart_data
+from prices import STOCKS, find_big_jumps, load_prices, price_file, update_prices
+from report import make_report, pdf_equity_chart, pdf_price_chart
 from rules import (CONDITIONS, DEFAULT_PRESET, JOINS, MAX_CONDITIONS, PRESETS, side_signal,
                    sma)
 
 CUSTOM_RULE = "Своё правило"
 CHART_KINDS = ["Линия", "Свечи", "Бары"]
 TIMEFRAMES = {"День": None, "Неделя": "W", "Месяц": "M", "Квартал": "Q"}
-# У Streamlit и Plotly нет перевода на русский: панель кнопок над графиком
-# подписана по-английски, поэтому её скрываем. Приближать можно и без неё:
-# выделить участок мышью, двойной щелчок возвращает весь график.
-CHART_CONFIG = {"displayModeBar": False}
+EQUITY_HEIGHT = 360
+PRICE_HEIGHT = 520
 
 
 @st.cache_data
@@ -206,70 +202,6 @@ def period_dates(period_prices):
     return f"с {first:%d.%m.%Y} по {last:%d.%m.%Y}"
 
 
-def russian_dates(figure):
-    # Иначе Plotly подписывает месяцы по-английски («Apr 2023»).
-    figure.update_xaxes(hoverformat="%d.%m.%Y", tickformatstops=[
-        {"dtickrange": [None, "M1"], "value": "%d.%m.%Y"},
-        {"dtickrange": ["M1", None], "value": "%m.%Y"},
-    ])
-    return figure
-
-
-def equity_chart(rule_equity, hold_equity, title):
-    figure = go.Figure()
-    for equity, name, color in [(rule_equity, "Правило", RULE_COLOR),
-                                (hold_equity, "Купил и держи", HOLD_COLOR)]:
-        figure.add_scatter(x=equity.index, y=equity, name=name, line={"color": color},
-                           hovertemplate=f"{name}: %{{y:,.0f}} ₽<extra></extra>")
-    # Без separators и tickformat Plotly пишет «700k» и десятичную точку.
-    figure.update_layout(title=title, yaxis_title="Рублей", separators=", ",
-                         yaxis_tickformat=",.0f", hovermode="x unified",
-                         legend={"orientation": "h", "y": -0.15})
-    return russian_dates(figure)
-
-
-def price_chart(prices, trades, averages, kind, timeframe):
-    last_day = prices["date"].iloc[-1]
-    if TIMEFRAMES[timeframe]:
-        prices = resample_prices(prices, TIMEFRAMES[timeframe])
-    # Подсказки при наведении задаём сами: иначе Plotly пишет open, high, low, close
-    # и показывает цены с лишними знаками. Знаков столько же, сколько в таблице сделок.
-    digits = ",.2f" if prices["close"].iloc[-1] >= 10 else ",.4f"
-    figure = go.Figure()
-    if kind in ("Свечи", "Бары"):
-        add_trace = figure.add_candlestick if kind == "Свечи" else figure.add_ohlc
-        add_trace(x=prices["date"], open=prices["open"], high=prices["high"],
-                  low=prices["low"], close=prices["close"], name="Цена",
-                  increasing_line_color=UP_COLOR, decreasing_line_color=DOWN_COLOR,
-                  hovertemplate=(f"Открытие: %{{open:{digits}}}<br>Максимум: %{{high:{digits}}}<br>"
-                                 f"Минимум: %{{low:{digits}}}<br>Закрытие: %{{close:{digits}}}"
-                                 "<extra></extra>"))
-    else:
-        figure.add_scatter(x=prices["date"], y=prices["close"], name="Цена закрытия",
-                           line={"color": "#444444", "width": 1},
-                           hovertemplate=f"Цена закрытия: %{{y:{digits}}}<extra></extra>")
-    for days, line in averages.items():
-        name = f"Средняя за {days} дн."
-        figure.add_scatter(x=line.index, y=line, name=name, line={"width": 1.5},
-                           hovertemplate=f"{name}: %{{y:{digits}}}<extra></extra>")
-    closed = trades[~trades["is_open"]]
-    for dates, values, name, symbol, color in [
-        (trades["buy_date"], trades["buy_price"], "Покупка", "triangle-up", UP_COLOR),
-        (closed["sell_date"], closed["sell_price"], "Продажа", "triangle-down", DOWN_COLOR),
-    ]:
-        figure.add_scatter(x=dates, y=values, mode="markers", name=name,
-                           marker={"symbol": symbol, "size": 11, "color": color,
-                                   "line": {"width": 1, "color": "#222222"}},
-                           hovertemplate=f"{name} %{{x|%d.%m.%Y}}: %{{y:{digits}}}<extra></extra>")
-    # У свечей Plotly по умолчанию рисует под графиком второй ползунок дат, он лишний:
-    # период выбирается ползунком над графиком.
-    figure.update_layout(title="Цена и сделки", yaxis_title="Рублей за акцию", separators=", ",
-                         hovermode="x unified", legend={"orientation": "h", "y": -0.15},
-                         xaxis_rangeslider_visible=False)
-    # Ось ограничена периодом, иначе продажа после его конца растягивает график.
-    figure.update_xaxes(range=[prices["date"].iloc[0], last_day])
-    return russian_dates(figure)
-
 
 def trades_table(trades):
     return pd.DataFrame({
@@ -412,13 +344,14 @@ if checked_rule is not None:
 # Для PDF те же графики рисует matplotlib: Plotly сохраняет картинки только через Chrome.
 report_charts = []
 for rule_equity, hold_equity, title in equity_lines:
-    st.plotly_chart(equity_chart(rule_equity, hold_equity, title), config=CHART_CONFIG)
+    st.iframe(chart_html(equity_chart_data(rule_equity, hold_equity, title)), height=EQUITY_HEIGHT)
     report_charts.append(partial(pdf_equity_chart, rule_equity, hold_equity, title))
 
 st.subheader("График цены")
 st.caption("Вид, свеча и период меняют только этот график. Правило всегда считается "
-           "по дневным ценам за весь период. Чтобы приблизить график, выделите участок мышью; "
-           "двойной щелчок возвращает весь график.")
+           "по дневным ценам за весь период. Колесо мыши приближает и отдаляет график, "
+           "перетаскивание мышью сдвигает его, двойной щелчок по шкале возвращает масштаб. "
+           "Наведите мышь на свечу, чтобы увидеть цены и сделки этого дня.")
 kind_column, timeframe_column = st.columns(2)
 kind = kind_column.radio("Вид графика", CHART_KINDS, horizontal=True, key="chart_kind")
 timeframe = timeframe_column.radio("Одна свеча", list(TIMEFRAMES), horizontal=True,
@@ -448,8 +381,10 @@ for side in rule.values():
 if chart_prices.empty:
     st.write("В выбранном периоде нет торговых дней.")
 else:
-    st.plotly_chart(price_chart(chart_prices, chart_trades, averages, kind, timeframe),
-                    config=CHART_CONFIG)
+    chart_title = f"{STOCKS[ticker]} ({ticker}), {timeframe.lower()}"
+    st.iframe(chart_html(price_chart_data(chart_prices, chart_trades, averages, kind,
+                                          TIMEFRAMES[timeframe], chart_title)),
+              height=PRICE_HEIGHT)
     report_charts.append(partial(pdf_price_chart, chart_prices, chart_trades, averages, kind,
                                  TIMEFRAMES[timeframe]))
 
@@ -483,6 +418,9 @@ source = (f"Источник цен: Московская биржа (ISS API), 
           f"с {prices['date'].iloc[0]:%d.%m.%Y} по {prices['date'].iloc[-1]:%d.%m.%Y}. "
           "Дивиденды и налоги не учтены. Прошлая доходность не гарантирует будущую.")
 st.caption(source)
+# Лицензия библиотеки графиков требует указать TradingView и дать ссылку на сайт.
+st.caption("Графики: TradingView Lightweight Charts™, © TradingView, Inc., "
+           "[tradingview.com](https://www.tradingview.com/).")
 
 # Отчёт повторяет экран: новые данные попадают в него только после проверки.
 trades_by_period = {"Старые данные": rule_result["trades"]}
