@@ -27,12 +27,20 @@ def test_rule_without_trades():
     assert app.metric[3].value == "0"
 
 
+def stocks_table(app):
+    return next(table.value for table in app.dataframe if "Акция" in table.value.columns)
+
+
 def test_check_on_new_data():
     app = start_app()
     assert not app.warning
+    assert len(stocks_table(app)) == 12
+    assert not any(column.startswith("Новые") for column in stocks_table(app).columns)
+
     app.button(key="check").click().run()
     assert not app.exception
     assert "Новые данные" in [header.value for header in app.subheader]
+    assert "Новые: обогнало" in stocks_table(app).columns
     assert len(app.metric) == 8
     assert app.info[0].value.startswith("Результат")
     assert not app.warning

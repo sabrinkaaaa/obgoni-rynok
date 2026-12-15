@@ -75,14 +75,46 @@ def show_metrics(places, rule, hold):
         place.caption(f"Купил и держи: {hold_value}")
 
 
-def check_new_data(ticker):
+def check_new_data():
     # Запоминаем правило, с которым открыли новые данные: если его потом изменят,
-    # проверка уже не честная и нужно предупредить.
-    st.session_state.checked[ticker] = current_rule()
+    # проверка уже не честная и нужно предупредить. Новые данные открываются сразу
+    # по всем акциям, потому что их показывает и таблица по всем акциям.
+    st.session_state.checked_rule = current_rule()
+
+
+def test_rule(prices, rule, cash, fee):
+    buy_signal = condition_met(prices, *rule["buy"])
+    sell_signal = condition_met(prices, *rule["sell"])
+    return run_periods(prices, buy_signal, sell_signal, cash, fee)
 
 
 def beats_hold(rule, hold):
     return rule["total_return"] > hold["total_return"]
+
+
+def all_stocks_table(rule, cash, fee, show_new):
+    periods = {"old": "Старые"}
+    if show_new:
+        periods["new"] = "Новые"
+    rows = []
+    for ticker, name in STOCKS.items():
+        if not price_file(ticker).exists():
+            continue
+        results = test_rule(read_prices(ticker), rule, cash, fee)
+        row = {"Акция": f"{name} ({ticker})"}
+        for period, title in periods.items():
+            rule_metrics = metrics(results[period]["rule"])
+            hold_metrics = metrics(results[period]["hold"])
+            row[f"{title}: правило"] = percent(rule_metrics["total_return"])
+            row[f"{title}: купил и держи"] = percent(hold_metrics["total_return"])
+            row[f"{title}: обогнало"] = "да" if beats_hold(rule_metrics, hold_metrics) else "нет"
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def wins_text(table, title):
+    wins = (table[f"{title}: обогнало"] == "да").sum()
+    return f"{title} данные: правило обогнало «купил и держи» на {wins} из {len(table)} акций"
 
 
 def confirmation(old_won, new_won):
@@ -177,9 +209,7 @@ for jump_date in find_big_jumps(prices):
                "Возможно, это дробление акций, а не настоящее движение цены.")
 
 rule = current_rule()
-buy_signal = condition_met(prices, *rule["buy"])
-sell_signal = condition_met(prices, *rule["sell"])
-results = run_periods(prices, buy_signal, sell_signal, cash, fee / 100)
+results = test_rule(prices, rule, cash, fee / 100)
 old, new = split_periods(prices)
 old_prices = prices[old]
 rule_result = results["old"]["rule"]
@@ -193,15 +223,13 @@ if old_won:
 else:
     st.error("Правило проиграло «купил и держи»")
 
-if "checked" not in st.session_state:
-    st.session_state.checked = {}
-checked_rule = st.session_state.checked.get(ticker)
+checked_rule = st.session_state.get("checked_rule")
 
 if checked_rule is None:
     st.caption(f"Старые данные: {period_dates(old_prices)}")
     show_metrics(st.columns(4), rule_metrics, hold_metrics)
     st.button("Проверить на новых данных", type="primary", key="check",
-              on_click=check_new_data, args=(ticker,))
+              on_click=check_new_data)
 else:
     new_rule_metrics = metrics(results["new"]["rule"])
     new_hold_metrics = metrics(results["new"]["hold"])
@@ -231,6 +259,15 @@ for condition, value in rule.values():
     if condition in ("above_sma", "below_sma"):
         averages[value] = sma(prices["close"], value)[old]
 st.plotly_chart(price_chart(old_prices, rule_result["trades"], averages))
+
+st.subheader("Это правило на всех акциях")
+st.write("Если правило обгоняет «купил и держи» только на одной акции, это может быть "
+         "везением. Если на большинстве, это уже довод в его пользу.")
+stocks = all_stocks_table(rule, cash, fee / 100, show_new=checked_rule is not None)
+st.write(wins_text(stocks, "Старые"))
+if checked_rule is not None:
+    st.write(wins_text(stocks, "Новые"))
+st.dataframe(stocks, hide_index=True)
 
 st.subheader("Сделки")
 if rule_result["trades"].empty:
