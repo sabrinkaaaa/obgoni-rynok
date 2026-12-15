@@ -1,6 +1,7 @@
 from datetime import date
 from pathlib import Path
 
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from prices import STOCKS
@@ -100,3 +101,42 @@ def test_changed_rule_becomes_custom():
     app = start_app()
     app.number_input(key="buy_value_0").set_value(50).run()
     assert app.selectbox(key="preset").value == "Своё правило"
+
+
+def start_app_with_downloads(monkeypatch):
+    # AppTest не умеет нажимать кнопки скачивания, поэтому перехватываем их
+    # и сами собираем файлы, которые получил бы пользователь.
+    files = {}
+    original = st.download_button
+
+    def download_button(label, data, file_name=None, **kwargs):
+        files[file_name] = data() if callable(data) else data
+        return original(label, data, file_name=file_name, **kwargs)
+
+    monkeypatch.setattr(st, "download_button", download_button)
+    return start_app(), files
+
+
+def test_report_download(monkeypatch):
+    app, files = start_app_with_downloads(monkeypatch)
+    assert not app.exception
+    page = next(data for name, data in files.items() if name.endswith(".html"))
+    trades = next(data for name, data in files.items() if name.endswith(".csv"))
+
+    assert "Сбербанк (SBER)" in page
+    assert "Цена выше средней (дней в средней: 20)" in page
+    assert page.count("Plotly.newPlot") == 2
+    # До проверки отчёт, как и экран, не раскрывает новые данные.
+    assert "Новые данные" not in page
+
+    text = trades.decode("utf-8-sig")
+    assert text.splitlines()[0].startswith("Период;Дата покупки;Цена покупки")
+    assert "Новые данные" not in text
+
+    app.button(key="check").click().run()
+    assert not app.exception
+    page = next(data for name, data in files.items() if name.endswith(".html"))
+    trades = next(data for name, data in files.items() if name.endswith(".csv"))
+    assert "Новые данные" in page
+    assert page.count("Plotly.newPlot") == 3
+    assert "Новые данные" in trades.decode("utf-8-sig")

@@ -5,6 +5,7 @@ import streamlit as st
 from backtest import TEST_YEARS, metrics, run_periods, split_periods
 from prices import (STOCKS, find_big_jumps, load_prices, price_file, resample_prices,
                     update_prices)
+from report import make_report
 from rules import (CONDITIONS, DEFAULT_PRESET, JOINS, MAX_CONDITIONS, PRESETS, side_signal,
                    sma)
 
@@ -113,17 +114,34 @@ def price(value):
     return f"{value:,.{digits}f}".replace(",", " ").replace(".", ",")
 
 
-def show_metrics(places, rule, hold):
-    rows = [
+def metric_rows(rule, hold):
+    return [
         ("Доходность", percent(rule["total_return"]), percent(hold["total_return"])),
         ("Коэффициент Шарпа", f"{rule['sharpe']:.2f}".replace(".", ","),
          f"{hold['sharpe']:.2f}".replace(".", ",")),
         ("Максимальная просадка", percent(rule["max_drawdown"]), percent(hold["max_drawdown"])),
         ("Число сделок", str(rule["trades"]), str(hold["trades"])),
     ]
-    for place, (label, rule_value, hold_value) in zip(places, rows):
+
+
+def show_metrics(places, rule, hold):
+    for place, (label, rule_value, hold_value) in zip(places, metric_rows(rule, hold)):
         place.metric(label, rule_value)
         place.caption(f"Купил и держи: {hold_value}")
+
+
+def metrics_table(rule, hold):
+    return pd.DataFrame(metric_rows(rule, hold),
+                        columns=["Показатель", "Правило", "Купил и держи"])
+
+
+def side_text(side):
+    parts = []
+    for condition, value in side["conditions"]:
+        settings = CONDITIONS[condition]
+        setting = settings["setting"][0].lower() + settings["setting"][1:]
+        parts.append(f"{settings['name']} ({setting}: {value})")
+    return (" И " if side["join"] == "all" else " ИЛИ ").join(parts)
 
 
 def check_new_data():
@@ -196,8 +214,10 @@ def equity_chart(rule_equity, hold_equity, title):
                        line={"color": RULE_COLOR})
     figure.add_scatter(x=hold_equity.index, y=hold_equity, name="Купил и держи",
                        line={"color": HOLD_COLOR})
-    figure.update_layout(title=title, yaxis_title="Рублей",
-                         hovermode="x unified", legend={"orientation": "h", "y": -0.15})
+    # Без separators и tickformat Plotly пишет «700k» и десятичную точку.
+    figure.update_layout(title=title, yaxis_title="Рублей", separators=", ",
+                         yaxis_tickformat=",.0f", hovermode="x unified",
+                         legend={"orientation": "h", "y": -0.15})
     return russian_dates(figure)
 
 
@@ -229,7 +249,7 @@ def price_chart(prices, trades, averages, kind, timeframe):
                                                  "line": {"width": 1, "color": "#222222"}})
     # У свечей Plotly по умолчанию рисует под графиком второй ползунок дат, он лишний:
     # период выбирается ползунком над графиком.
-    figure.update_layout(title="Цена и сделки", yaxis_title="Рублей за акцию",
+    figure.update_layout(title="Цена и сделки", yaxis_title="Рублей за акцию", separators=", ",
                          hovermode="x unified", legend={"orientation": "h", "y": -0.15},
                          xaxis_rangeslider_visible=False)
     # Ось ограничена периодом, иначе продажа после его конца растягивает график.
@@ -246,6 +266,23 @@ def trades_table(trades):
         "Результат, ₽": trades["profit"].map(money),
         "Результат, %": trades["profit_pct"].map(percent),
     })
+
+
+def trades_csv(trades_by_period):
+    # Excel с русскими настройками ждёт точку с запятой и десятичную запятую,
+    # а без BOM показывает русские буквы кракозябрами.
+    tables = []
+    for period, trades in trades_by_period.items():
+        tables.append(pd.DataFrame({
+            "Период": period,
+            "Дата покупки": trades["buy_date"].dt.strftime("%d.%m.%Y"),
+            "Цена покупки": trades["buy_price"],
+            "Дата продажи": trades["sell_date"].dt.strftime("%d.%m.%Y").fillna("ещё не продана"),
+            "Цена продажи": trades["sell_price"],
+            "Результат, ₽": trades["profit"].round(2),
+            "Результат, %": (trades["profit_pct"] * 100).round(2),
+        }))
+    return pd.concat(tables).to_csv(sep=";", decimal=",", index=False).encode("utf-8-sig")
 
 
 st.set_page_config(page_title="Обгони рынок", layout="wide")
@@ -313,12 +350,19 @@ rule_metrics = metrics(rule_result)
 hold_metrics = metrics(hold_result)
 old_won = beats_hold(rule_metrics, hold_metrics)
 
+verdict = "Правило обогнало «купил и держи»" if old_won else "Правило проиграло «купил и держи»"
 if old_won:
-    st.success("Правило обогнало «купил и держи»")
+    st.success(verdict)
 else:
-    st.error("Правило проиграло «купил и держи»")
+    st.error(verdict)
+# Кнопки скачивания стоят наверху, но заполняются в конце: отчёту нужны
+# графики и таблицы, которые строятся ниже.
+downloads = st.container(horizontal=True)
 
 checked_rule = st.session_state.get("checked_rule")
+changed_warning = ("Вы уже видели новые данные и после этого изменили правило. "
+                   "Проверка больше не такая честная: правило можно невольно "
+                   "подогнать и под новые данные.")
 
 if checked_rule is None:
     st.caption(f"Старые данные: {period_dates(old_prices)}")
@@ -329,10 +373,9 @@ else:
     new_rule_metrics = metrics(results["new"]["rule"])
     new_hold_metrics = metrics(results["new"]["hold"])
     if checked_rule != rule:
-        st.warning("Вы уже видели новые данные и после этого изменили правило. "
-                   "Проверка больше не такая честная: правило можно невольно "
-                   "подогнать и под новые данные.")
-    st.info(confirmation(old_won, beats_hold(new_rule_metrics, new_hold_metrics)))
+        st.warning(changed_warning)
+    confirmed = confirmation(old_won, beats_hold(new_rule_metrics, new_hold_metrics))
+    st.info(confirmed)
     old_column, new_column = st.columns(2)
     for column, title, period_prices, period_rule, period_hold in [
         (old_column, "Старые данные", old_prices, rule_metrics, hold_metrics),
@@ -342,11 +385,14 @@ else:
         column.caption(period_dates(period_prices))
         show_metrics([column] * 4, period_rule, period_hold)
 
-st.plotly_chart(equity_chart(rule_result["equity"], hold_result["equity"],
-                             "Сколько стоит счёт: старые данные"))
+equity_figures = [equity_chart(rule_result["equity"], hold_result["equity"],
+                               "Сколько стоит счёт: старые данные")]
 if checked_rule is not None:
-    st.plotly_chart(equity_chart(results["new"]["rule"]["equity"], results["new"]["hold"]["equity"],
-                                 "Сколько стоит счёт: новые данные"))
+    equity_figures.append(equity_chart(results["new"]["rule"]["equity"],
+                                       results["new"]["hold"]["equity"],
+                                       "Сколько стоит счёт: новые данные"))
+for figure in equity_figures:
+    st.plotly_chart(figure)
 
 st.subheader("График цены")
 st.caption("Вид, свеча и период меняют только этот график. Правило всегда считается "
@@ -377,23 +423,30 @@ for side in rule.values():
         if condition in ("above_sma", "below_sma"):
             line = pd.Series(sma(prices["close"], value).to_numpy(), index=prices["date"])
             averages[value] = line[start:end]
+price_figure = None
 if chart_prices.empty:
     st.write("В выбранном периоде нет торговых дней.")
 else:
-    st.plotly_chart(price_chart(chart_prices, chart_trades, averages, kind, timeframe))
+    price_figure = price_chart(chart_prices, chart_trades, averages, kind, timeframe)
+    st.plotly_chart(price_figure)
 
 st.subheader("Это правило на выбранных акциях")
 st.write("Если правило обгоняет «купил и держи» только на одной акции, это может быть "
          "везением. Если на большинстве, это уже довод в его пользу. "
          "Список акций можно изменить в настройках, в поле «Акции для сравнения».")
+stocks_report = []
 if not tickers:
     st.write("Акции для сравнения не выбраны.")
+    stocks_report.append("Акции для сравнения не выбраны.")
 else:
     stocks = stocks_table(tickers, rule, cash, fee / 100, show_new=checked_rule is not None)
-    st.write(wins_text(stocks, "Старые"))
+    wins = [wins_text(stocks, "Старые")]
     if checked_rule is not None:
-        st.write(wins_text(stocks, "Новые"))
+        wins.append(wins_text(stocks, "Новые"))
+    for line in wins:
+        st.write(line)
     st.dataframe(stocks, hide_index=True)
+    stocks_report = wins + [stocks]
 
 st.subheader("Сделки")
 if rule_result["trades"].empty:
@@ -401,8 +454,54 @@ if rule_result["trades"].empty:
 else:
     st.dataframe(trades_table(rule_result["trades"]), hide_index=True)
 
-st.caption(
-    f"Источник цен: Московская биржа (ISS API), дневные свечи {STOCKS[ticker]} "
-    f"с {prices['date'].iloc[0]:%d.%m.%Y} по {prices['date'].iloc[-1]:%d.%m.%Y}. "
-    "Дивиденды и налоги не учтены. Прошлая доходность не гарантирует будущую."
-)
+source = (f"Источник цен: Московская биржа (ISS API), дневные свечи {STOCKS[ticker]} "
+          f"с {prices['date'].iloc[0]:%d.%m.%Y} по {prices['date'].iloc[-1]:%d.%m.%Y}. "
+          "Дивиденды и налоги не учтены. Прошлая доходность не гарантирует будущую.")
+st.caption(source)
+
+# Отчёт повторяет экран: новые данные попадают в него только после проверки.
+trades_by_period = {"Старые данные": rule_result["trades"]}
+results_report = [verdict, f"Старые данные: {period_dates(old_prices)}",
+                  metrics_table(rule_metrics, hold_metrics)]
+if checked_rule is not None:
+    trades_by_period["Новые данные"] = results["new"]["rule"]["trades"]
+    if checked_rule != rule:
+        results_report.append(changed_warning)
+    results_report += [confirmed, f"Новые данные: {period_dates(prices[new])}",
+                       metrics_table(new_rule_metrics, new_hold_metrics)]
+
+trades_report = []
+for period, trades in trades_by_period.items():
+    trades_report.append(period)
+    trades_report.append(trades_table(trades) if not trades.empty
+                         else "Правило не совершило ни одной сделки.")
+
+today = pd.Timestamp.today()
+report_title = f"Обгони рынок: {STOCKS[ticker]} ({ticker})"
+report_sections = [
+    ("Настройки", [
+        f"Акция: {STOCKS[ticker]} ({ticker})",
+        f"Правило: {st.session_state.preset}",
+        f"Покупать, когда: {side_text(rule['buy'])}",
+        f"Продавать, когда: {side_text(rule['sell'])}",
+        f"Начальная сумма: {money(cash)} ₽",
+        f"Комиссия за сделку: {fee:.2f} %".replace(".", ","),
+        "Решение принимается по цене закрытия, сделка проходит по цене открытия следующего дня.",
+    ]),
+    ("Результат", results_report),
+    ("Графики", equity_figures + ([price_figure] if price_figure is not None else [])),
+    ("Это правило на выбранных акциях", stocks_report),
+    ("Сделки", trades_report),
+    ("Ограничения", [source, f"Отчёт сформирован {today:%d.%m.%Y}."]),
+]
+
+file_stem = f"obgoni_rynok_{ticker}_{today:%Y-%m-%d}"
+with downloads:
+    # Отчёт весит около 5 МБ (в него встроена библиотека графиков, чтобы он открывался
+    # без интернета), поэтому собираем его только по нажатию кнопки.
+    st.download_button("Скачать отчёт (HTML)", lambda: make_report(report_title, report_sections),
+                       file_name=f"{file_stem}.html", mime="text/html", key="download_report",
+                       on_click="ignore")
+    st.download_button("Скачать сделки (CSV для Excel)", trades_csv(trades_by_period),
+                       file_name=f"{file_stem}_trades.csv", mime="text/csv",
+                       key="download_trades", on_click="ignore")
