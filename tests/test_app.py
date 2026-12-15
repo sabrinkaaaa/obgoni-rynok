@@ -1,3 +1,4 @@
+from datetime import date
 from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
@@ -61,6 +62,21 @@ def test_user_chooses_stocks():
     app.multiselect(key="tickers").set_value([]).run()
     assert not app.exception
     assert "Акции для сравнения не выбраны." in [text.value for text in app.markdown]
+
+
+def test_price_chart_settings():
+    app = start_app()
+    # До проверки ползунок периода не заходит в скрытые новые данные.
+    hidden_end = app.slider[0].max
+    for kind, timeframe in [("Свечи", "Неделя"), ("Бары", "Месяц"), ("Линия", "Квартал")]:
+        app.radio(key="chart_kind").set_value(kind)
+        app.radio(key="timeframe").set_value(timeframe).run()
+        assert not app.exception
+    app.slider[0].set_value((date(2020, 1, 1), date(2020, 6, 30))).run()
+    assert not app.exception
+
+    app.button(key="check").click().run()
+    assert app.slider[0].max > hidden_end
 
 
 def test_changed_rule_becomes_custom():

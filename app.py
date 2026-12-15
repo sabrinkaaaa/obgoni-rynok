@@ -3,12 +3,17 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from backtest import TEST_YEARS, metrics, run_periods, split_periods
-from prices import STOCKS, find_big_jumps, load_prices, price_file, update_prices
+from prices import (STOCKS, find_big_jumps, load_prices, price_file, resample_prices,
+                    update_prices)
 from rules import CONDITIONS, DEFAULT_PRESET, PRESETS, condition_met, sma
 
 CUSTOM_RULE = "Своё правило"
 RULE_COLOR = "#1f6fb4"
 HOLD_COLOR = "#9a9a9a"
+UP_COLOR = "#2a9d3a"
+DOWN_COLOR = "#d1342f"
+CHART_KINDS = ["Линия", "Свечи", "Бары"]
+TIMEFRAMES = {"День": None, "Неделя": "W", "Месяц": "M", "Квартал": "Q"}
 
 
 @st.cache_data
@@ -136,6 +141,15 @@ def period_dates(period_prices):
     return f"с {first:%d.%m.%Y} по {last:%d.%m.%Y}"
 
 
+def russian_dates(figure):
+    # Иначе Plotly подписывает месяцы по-английски («Apr 2023»).
+    figure.update_xaxes(hoverformat="%d.%m.%Y", tickformatstops=[
+        {"dtickrange": [None, "M1"], "value": "%d.%m.%Y"},
+        {"dtickrange": ["M1", None], "value": "%m.%Y"},
+    ])
+    return figure
+
+
 def equity_chart(rule_equity, hold_equity, title):
     figure = go.Figure()
     figure.add_scatter(x=rule_equity.index, y=rule_equity, name="Правило",
@@ -144,24 +158,43 @@ def equity_chart(rule_equity, hold_equity, title):
                        line={"color": HOLD_COLOR})
     figure.update_layout(title=title, yaxis_title="Рублей",
                          hovermode="x unified", legend={"orientation": "h", "y": -0.15})
-    return figure
+    return russian_dates(figure)
 
 
-def price_chart(prices, trades, averages):
+def price_chart(prices, trades, averages, kind, timeframe):
+    last_day = prices["date"].iloc[-1]
+    if TIMEFRAMES[timeframe]:
+        prices = resample_prices(prices, TIMEFRAMES[timeframe])
     figure = go.Figure()
-    figure.add_scatter(x=prices["date"], y=prices["close"], name="Цена закрытия",
-                       line={"color": "#444444", "width": 1})
+    if kind == "Свечи":
+        figure.add_candlestick(x=prices["date"], open=prices["open"], high=prices["high"],
+                               low=prices["low"], close=prices["close"], name="Цена",
+                               increasing_line_color=UP_COLOR, decreasing_line_color=DOWN_COLOR)
+    elif kind == "Бары":
+        figure.add_ohlc(x=prices["date"], open=prices["open"], high=prices["high"],
+                        low=prices["low"], close=prices["close"], name="Цена",
+                        increasing_line_color=UP_COLOR, decreasing_line_color=DOWN_COLOR)
+    else:
+        figure.add_scatter(x=prices["date"], y=prices["close"], name="Цена закрытия",
+                           line={"color": "#444444", "width": 1})
     for days, line in averages.items():
-        figure.add_scatter(x=prices["date"], y=line, name=f"Средняя за {days} дн.",
+        figure.add_scatter(x=line.index, y=line, name=f"Средняя за {days} дн.",
                            line={"width": 1.5})
     figure.add_scatter(x=trades["buy_date"], y=trades["buy_price"], mode="markers",
-                       name="Покупка", marker={"symbol": "triangle-up", "size": 10, "color": "#2a9d3a"})
+                       name="Покупка", marker={"symbol": "triangle-up", "size": 11, "color": UP_COLOR,
+                                                "line": {"width": 1, "color": "#222222"}})
     closed = trades[~trades["is_open"]]
     figure.add_scatter(x=closed["sell_date"], y=closed["sell_price"], mode="markers",
-                       name="Продажа", marker={"symbol": "triangle-down", "size": 10, "color": "#d1342f"})
+                       name="Продажа", marker={"symbol": "triangle-down", "size": 11, "color": DOWN_COLOR,
+                                                 "line": {"width": 1, "color": "#222222"}})
+    # У свечей Plotly по умолчанию рисует под графиком второй ползунок дат, он лишний:
+    # период выбирается ползунком над графиком.
     figure.update_layout(title="Цена и сделки", yaxis_title="Рублей за акцию",
-                         hovermode="x unified", legend={"orientation": "h", "y": -0.15})
-    return figure
+                         hovermode="x unified", legend={"orientation": "h", "y": -0.15},
+                         xaxis_rangeslider_visible=False)
+    # Ось ограничена периодом, иначе продажа после его конца растягивает график.
+    figure.update_xaxes(range=[prices["date"].iloc[0], last_day])
+    return russian_dates(figure)
 
 
 def trades_table(trades):
@@ -265,12 +298,38 @@ if checked_rule is not None:
     st.plotly_chart(equity_chart(results["new"]["rule"]["equity"], results["new"]["hold"]["equity"],
                                  "Сколько стоит счёт: новые данные"))
 
+st.subheader("График цены")
+st.caption("Вид, свеча и период меняют только этот график. Правило всегда считается "
+           "по дневным ценам за весь период.")
+kind_column, timeframe_column = st.columns(2)
+kind = kind_column.radio("Вид графика", CHART_KINDS, horizontal=True, key="chart_kind")
+timeframe = timeframe_column.radio("Одна свеча", list(TIMEFRAMES), horizontal=True,
+                                   key="timeframe")
+
+# До проверки новые данные скрыты, поэтому и на графике их показывать нельзя.
+if checked_rule is None:
+    visible_prices = old_prices
+    visible_trades = rule_result["trades"]
+else:
+    visible_prices = prices
+    visible_trades = pd.concat([rule_result["trades"], results["new"]["rule"]["trades"]])
+first, last = visible_prices["date"].iloc[0].date(), visible_prices["date"].iloc[-1].date()
+start, end = st.slider("Период графика", min_value=first, max_value=last,
+                       value=(first, last), format="DD.MM.YYYY")
+start, end = pd.Timestamp(start), pd.Timestamp(end)
+chart_prices = visible_prices[visible_prices["date"].between(start, end)]
+chart_trades = visible_trades[visible_trades["buy_date"].between(start, end)]
+
 # Средние считаем по всей истории, чтобы в начале периода они уже были известны.
 averages = {}
 for condition, value in rule.values():
     if condition in ("above_sma", "below_sma"):
-        averages[value] = sma(prices["close"], value)[old]
-st.plotly_chart(price_chart(old_prices, rule_result["trades"], averages))
+        line = pd.Series(sma(prices["close"], value).to_numpy(), index=prices["date"])
+        averages[value] = line[start:end]
+if chart_prices.empty:
+    st.write("В выбранном периоде нет торговых дней.")
+else:
+    st.plotly_chart(price_chart(chart_prices, chart_trades, averages, kind, timeframe))
 
 st.subheader("Это правило на выбранных акциях")
 st.write("Если правило обгоняет «купил и держи» только на одной акции, это может быть "
