@@ -385,7 +385,7 @@ tickers = st.session_state.tickers
 checked_rule = st.session_state.get("checked_rule")
 show_new = checked_rule is not None
 
-# Верхняя панель как в TradingView: акция, свеча, вид графика, правило и файлы.
+# Верхняя панель как в TradingView: акция, свеча, вид графика и файлы.
 toolbar = st.container(horizontal=True, vertical_alignment="center", gap="small")
 toolbar.markdown("**Обгони рынок**", width="content")
 if toolbar.button(ticker, key="search_stock", icon=":material/search:",
@@ -396,10 +396,6 @@ timeframe = toolbar.segmented_control(
     format_func=TIMEFRAME_LABELS.get, label_visibility="collapsed")
 kind = toolbar.segmented_control("Вид графика", CHART_KINDS, default="Линия", required=True,
                                  key="chart_kind", label_visibility="collapsed")
-if toolbar.button(f"Правило: {st.session_state.rule_name}", key="rule_settings",
-                  icon=":material/tune:", on_click=start_rule_editing,
-                  help="Условия покупки и продажи, сумма и комиссия"):
-    rule_dialog()
 toolbar.space("stretch")
 # Кнопки скачивания заполняются в конце: отчёту нужны графики и таблицы, которые строятся ниже.
 downloads = toolbar.container(horizontal=True, width="content", gap="small")
@@ -475,7 +471,15 @@ with chart_column:
                        "Проверка больше не такая честная: правило можно невольно "
                        "подогнать и под новые данные.")
 
-    st.markdown("**Тестер правила**")
+    # Кнопка правила стоит прямо над результатами: правило меняют, глядя на то, что оно дало.
+    tester_head = st.container(horizontal=True, vertical_alignment="center", gap="medium")
+    tester_head.markdown("**Тестер правила**", width="content")
+    if tester_head.button(f"Правило: {st.session_state.rule_name}", key="rule_settings",
+                          type="primary", icon=":material/tune:", on_click=start_rule_editing,
+                          help="Условия покупки и продажи, сумма и комиссия"):
+        rule_dialog()
+    st.caption(f"Покупать, когда: {side_text(rule['buy'])}. "
+               f"Продавать, когда: {side_text(rule['sell'])}.")
     overview_tab, metrics_tab, trades_tab, stocks_tab = st.tabs(
         ["Обзор", "Метрики", "Сделки", "На других акциях"])
 
