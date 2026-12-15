@@ -77,7 +77,7 @@ def trades_until(result, date):
     trades = []
     for t in result["trades"].itertuples():
         if t.buy_date <= date:
-            sold = t.sell_date is not None and t.sell_date <= date
+            sold = pd.notna(t.sell_date) and t.sell_date <= date
             trades.append((t.buy_date, t.buy_price, t.sell_date if sold else None,
                            t.sell_price if sold else None))
     return trades
@@ -130,7 +130,7 @@ def test_open_trade_at_the_end():
     trades = result["trades"]
     assert len(trades) == 1
     assert bool(trades.loc[0, "is_open"])
-    assert trades.loc[0, "sell_date"] is None
+    assert pd.isna(trades.loc[0, "sell_date"])
     # 100 акций по последнему закрытию 15.
     assert trades.loc[0, "profit"] == pytest.approx(500)
     assert result["equity"].iloc[-1] == pytest.approx(1500)

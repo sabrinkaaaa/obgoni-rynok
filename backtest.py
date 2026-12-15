@@ -51,7 +51,7 @@ def run_backtest(prices, buy_signal, sell_signal, cash, fee):
 
     # Акция осталась на руках: оцениваем по последней цене закрытия, без продажи.
     if shares > 0:
-        trades[-1].update(sell_date=None, sell_price=closes[-1],
+        trades[-1].update(sell_date=pd.NaT, sell_price=closes[-1],
                           value=shares * closes[-1], is_open=True)
 
     return {
@@ -66,7 +66,7 @@ def buy_and_hold(prices, cash, fee):
     equity = shares * prices["close"].to_numpy()
     trade = {
         "buy_date": prices["date"].iloc[0], "buy_price": prices["open"].iloc[0],
-        "sell_date": None, "sell_price": prices["close"].iloc[-1],
+        "sell_date": pd.NaT, "sell_price": prices["close"].iloc[-1],
         "cost": cash, "value": equity[-1], "is_open": True,
     }
     return {
@@ -80,6 +80,7 @@ def make_trades_table(trades):
     if not trades:
         return pd.DataFrame(columns=TRADE_COLUMNS)
     table = pd.DataFrame(trades)
+    table["sell_date"] = pd.to_datetime(table["sell_date"])
     table["profit"] = table["value"] - table["cost"]
     table["profit_pct"] = table["value"] / table["cost"] - 1
     return table[TRADE_COLUMNS]
