@@ -248,34 +248,11 @@ def trades_table(trades):
     })
 
 
-# Без expanded Streamlit прячет настройки в узком окне, и их не сразу находят.
-st.set_page_config(page_title="Обгони рынок", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title="Обгони рынок", layout="wide")
 
 if "preset" not in st.session_state:
     st.session_state.preset = DEFAULT_PRESET
     apply_preset()
-
-with st.sidebar:
-    st.header("Настройки")
-    ticker = st.selectbox("Акция", list(STOCKS), format_func=lambda t: f"{STOCKS[t]} ({t})")
-    tickers = st.multiselect(
-        "Акции для сравнения", list(STOCKS), default=list(STOCKS), key="tickers",
-        format_func=lambda t: f"{STOCKS[t]} ({t})",
-        help="На этих акциях правило проверяется в таблице внизу страницы.")
-    st.selectbox("Правило", list(PRESETS) + [CUSTOM_RULE], key="preset", on_change=apply_preset)
-    condition_inputs("buy", "Покупать, когда…")
-    condition_inputs("sell", "Продавать, когда…")
-    st.subheader("Деньги")
-    cash = st.number_input("Начальная сумма, ₽", min_value=1000, value=100_000, step=10_000)
-    fee = st.number_input("Комиссия за сделку, %", min_value=0.0, max_value=1.0,
-                          value=0.05, step=0.01, format="%.2f")
-    if st.button("Обновить цены с биржи"):
-        try:
-            update_prices(ticker)
-            read_prices.clear()
-            st.success("Цены обновлены")
-        except ConnectionError as error:
-            st.error(f"{error} Пока используются сохранённые цены.")
 
 st.title("Обгони рынок")
 st.write(
@@ -283,6 +260,39 @@ st.write(
     f"чем «купил и держи». Последние {TEST_YEARS} года истории пока скрыты: "
     "на них правило можно будет проверить в конце."
 )
+
+# Настройки сверху, а не в боковой панели: так их сразу видно, и блок можно свернуть.
+with st.expander("Настройки", expanded=True):
+    stock_column, preset_column, cash_column, fee_column, update_column = st.columns(
+        [2, 2, 1, 1, 1], vertical_alignment="bottom")
+    ticker = stock_column.selectbox("Акция", list(STOCKS), key="ticker",
+                                    format_func=lambda t: f"{STOCKS[t]} ({t})")
+    preset_column.selectbox("Правило", list(PRESETS) + [CUSTOM_RULE], key="preset",
+                            on_change=apply_preset)
+    cash = cash_column.number_input("Начальная сумма, ₽", min_value=1000, value=100_000,
+                                    step=10_000)
+    fee = fee_column.number_input("Комиссия за сделку, %", min_value=0.0, max_value=1.0,
+                                  value=0.05, step=0.01, format="%.2f")
+    update_clicked = update_column.button("Обновить цены с биржи")
+
+    buy_column, sell_column = st.columns(2)
+    with buy_column:
+        condition_inputs("buy", "Покупать, когда…")
+    with sell_column:
+        condition_inputs("sell", "Продавать, когда…")
+
+    tickers = st.multiselect(
+        "Акции для сравнения", list(STOCKS), default=list(STOCKS), key="tickers",
+        format_func=lambda t: f"{STOCKS[t]} ({t})",
+        help="На этих акциях правило проверяется в таблице внизу страницы.")
+
+if update_clicked:
+    try:
+        update_prices(ticker)
+        read_prices.clear()
+        st.success("Цены обновлены")
+    except ConnectionError as error:
+        st.error(f"{error} Пока используются сохранённые цены.")
 
 if not price_file(ticker).exists():
     st.error("Сохранённых цен для этой акции нет. Нажмите «Обновить цены с биржи».")
@@ -375,7 +385,7 @@ else:
 st.subheader("Это правило на выбранных акциях")
 st.write("Если правило обгоняет «купил и держи» только на одной акции, это может быть "
          "везением. Если на большинстве, это уже довод в его пользу. "
-         "Список акций можно изменить слева, в поле «Акции для сравнения».")
+         "Список акций можно изменить в настройках, в поле «Акции для сравнения».")
 if not tickers:
     st.write("Акции для сравнения не выбраны.")
 else:
