@@ -6,7 +6,7 @@ import pytest
 
 from backtest import (buy_and_hold, max_drawdown, metrics, run_backtest,
                       run_periods, sharpe_ratio, split_periods)
-from rules import condition_met
+from rules import condition_met, side_signal
 
 
 def make_prices(opens, closes, start="2024-01-01"):
@@ -69,8 +69,12 @@ def change_after_open(prices, day):
 
 
 def run_rule(prices, buy, sell):
-    return run_backtest(prices, condition_met(prices, *buy), condition_met(prices, *sell),
+    return run_backtest(prices, side_signal(prices, buy), side_signal(prices, sell),
                         cash=1000, fee=0.0005)
+
+
+def side(join, *conditions):
+    return {"join": join, "conditions": list(conditions)}
 
 
 def trades_until(result, date):
@@ -84,9 +88,11 @@ def trades_until(result, date):
 
 
 @pytest.mark.parametrize("buy, sell", [
-    (("above_sma", 20), ("below_sma", 20)),
-    (("new_high", 20), ("new_low", 10)),
-    (("rsi_below", 30), ("rsi_above", 70)),
+    (side("all", ("above_sma", 20)), side("all", ("below_sma", 20))),
+    (side("all", ("new_high", 20)), side("all", ("new_low", 10))),
+    (side("all", ("rsi_below", 30)), side("all", ("rsi_above", 70))),
+    (side("all", ("above_sma", 50), ("rsi_below", 70)),
+     side("any", ("below_sma", 50), ("new_low", 10))),
 ])
 def test_no_look_ahead(buy, sell):
     # Проверяем каждый день: подглядывание видно только в дни, когда правило

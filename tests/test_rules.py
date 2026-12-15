@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from rules import condition_met, rsi, sma
+from rules import condition_met, rsi, side_signal, sma
 
 
 def make_prices(closes):
@@ -51,6 +51,19 @@ def test_new_high_uses_only_previous_days():
 def test_new_low():
     prices = make_prices([5, 4, 6, 3, 4])
     assert list(condition_met(prices, "new_low", 2)) == [False, False, False, True, False]
+
+
+def test_conditions_joined_with_and_or():
+    prices = make_prices([10, 10, 10, 13, 7, 7])
+    # Цена выше средней за 3 дня: только день 3. Цена на новом максимуме за 2 дня: только день 3.
+    # Цена ниже средней за 3 дня: дни 4 и 5.
+    conditions = [("above_sma", 3), ("below_sma", 3)]
+    assert list(side_signal(prices, {"join": "all", "conditions": conditions})) == [False] * 6
+    assert list(side_signal(prices, {"join": "any", "conditions": conditions})) == [
+        False, False, False, True, True, True]
+    both = [("above_sma", 3), ("new_high", 2)]
+    assert list(side_signal(prices, {"join": "all", "conditions": both})) == [
+        False, False, False, True, False, False]
 
 
 def test_unknown_condition():

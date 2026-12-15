@@ -6,7 +6,7 @@ from plotly.subplots import make_subplots
 
 from backtest import TEST_YEARS, metrics, run_periods
 from prices import STOCKS, load_prices
-from rules import PRESETS, condition_met
+from rules import PRESETS, side_signal, simple_rule
 
 RESULTS_DIR = Path(__file__).parent / "docs" / "results"
 CASH = 100_000
@@ -16,12 +16,12 @@ PERIOD_COLORS = {"Старые данные": "#1f6fb4", "Новые данны�
 
 
 def sma_rule(days):
-    return {"buy": ("above_sma", days), "sell": ("below_sma", days)}
+    return simple_rule(("above_sma", days), ("below_sma", days))
 
 
 def test_rule(prices, rule, fee=FEE):
-    buy_signal = condition_met(prices, *rule["buy"])
-    sell_signal = condition_met(prices, *rule["sell"])
+    buy_signal = side_signal(prices, rule["buy"])
+    sell_signal = side_signal(prices, rule["sell"])
     return run_periods(prices, buy_signal, sell_signal, CASH, fee)
 
 
@@ -147,8 +147,7 @@ def main():
               f"его обогнали {beat} средних из {len(table)}.")
     print(f"Связь мест на старых и новых данных (корреляция Спирмена): {correlation:.2f}")
 
-    presets = {name: {"buy": rule["buy"], "sell": rule["sell"]} for name, rule in PRESETS.items()}
-    table = compare_rules(sber, presets)
+    table = compare_rules(sber, PRESETS)
     save(table, returns_chart(table, "Эксперимент 3. Сбербанк: три готовых правила"), "3_presets_sber")
 
     rows = []

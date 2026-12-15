@@ -18,10 +18,21 @@ CONDITIONS = {
                   "min": 5, "max": 95, "default": 70},
 }
 
+# Покупка и продажа задаются списком условий и связкой между ними:
+# "all" - должны выполниться все условия (И), "any" - хотя бы одно (ИЛИ).
+MAX_CONDITIONS = 3
+JOINS = {"all": "И: все условия", "any": "ИЛИ: хотя бы одно"}
+
+
+def simple_rule(buy, sell):
+    return {"buy": {"join": "all", "conditions": [buy]},
+            "sell": {"join": "all", "conditions": [sell]}}
+
+
 PRESETS = {
-    "Средняя цена (SMA)": {"buy": ("above_sma", 20), "sell": ("below_sma", 20)},
-    "Пробой максимума": {"buy": ("new_high", 20), "sell": ("new_low", 10)},
-    "Покупка на падении (RSI)": {"buy": ("rsi_below", 30), "sell": ("rsi_above", 70)},
+    "Средняя цена (SMA)": simple_rule(("above_sma", 20), ("below_sma", 20)),
+    "Пробой максимума": simple_rule(("new_high", 20), ("new_low", 10)),
+    "Покупка на падении (RSI)": simple_rule(("rsi_below", 30), ("rsi_above", 70)),
 }
 DEFAULT_PRESET = "Средняя цена (SMA)"
 
@@ -69,3 +80,11 @@ def condition_met(prices, condition, value):
     if condition == "rsi_above":
         return rsi(close) > value
     raise ValueError(f"Неизвестное условие: {condition}")
+
+
+def side_signal(prices, side):
+    signals = pd.concat([condition_met(prices, condition, value)
+                         for condition, value in side["conditions"]], axis=1)
+    if side["join"] == "all":
+        return signals.all(axis=1)
+    return signals.any(axis=1)

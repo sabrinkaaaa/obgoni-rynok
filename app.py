@@ -5,7 +5,8 @@ import streamlit as st
 from backtest import TEST_YEARS, metrics, run_periods, split_periods
 from prices import (STOCKS, find_big_jumps, load_prices, price_file, resample_prices,
                     update_prices)
-from rules import CONDITIONS, DEFAULT_PRESET, PRESETS, condition_met, sma
+from rules import (CONDITIONS, DEFAULT_PRESET, JOINS, MAX_CONDITIONS, PRESETS, side_signal,
+                   sma)
 
 CUSTOM_RULE = "Своё правило"
 RULE_COLOR = "#1f6fb4"
@@ -21,18 +22,33 @@ def read_prices(ticker):
     return load_prices(ticker)
 
 
+def set_side(side, settings):
+    st.session_state[f"{side}_count"] = len(settings["conditions"])
+    st.session_state[f"{side}_join"] = settings["join"]
+    for i, (condition, value) in enumerate(settings["conditions"]):
+        st.session_state[f"{side}_condition_{i}"] = condition
+        st.session_state[f"{side}_value_{i}"] = value
+
+
 def apply_preset():
     preset = PRESETS.get(st.session_state.preset)
     if preset:
-        st.session_state.buy_condition, st.session_state.buy_value = preset["buy"]
-        st.session_state.sell_condition, st.session_state.sell_value = preset["sell"]
+        set_side("buy", preset["buy"])
+        set_side("sell", preset["sell"])
+
+
+def current_side(side):
+    count = st.session_state[f"{side}_count"]
+    conditions = [(st.session_state[f"{side}_condition_{i}"], st.session_state[f"{side}_value_{i}"])
+                  for i in range(count)]
+    # При одном условии связка ни на что не влияет, считаем её «И». Выбор связки
+    # не показан на экране, и Streamlit мог стереть его значение, поэтому get.
+    join = st.session_state.get(f"{side}_join", "all") if count > 1 else "all"
+    return {"join": join, "conditions": conditions}
 
 
 def current_rule():
-    return {
-        "buy": (st.session_state.buy_condition, st.session_state.buy_value),
-        "sell": (st.session_state.sell_condition, st.session_state.sell_value),
-    }
+    return {"buy": current_side("buy"), "sell": current_side("sell")}
 
 
 def rule_changed():
@@ -42,21 +58,45 @@ def rule_changed():
         (name for name, preset in PRESETS.items() if preset == rule), CUSTOM_RULE)
 
 
-def condition_changed(side):
+def condition_changed(side, i):
     # У условий разные настройки (дни или уровень RSI), поэтому подставляем значение по умолчанию.
-    condition = st.session_state[f"{side}_condition"]
-    st.session_state[f"{side}_value"] = CONDITIONS[condition]["default"]
+    condition = st.session_state[f"{side}_condition_{i}"]
+    st.session_state[f"{side}_value_{i}"] = CONDITIONS[condition]["default"]
+    rule_changed()
+
+
+def add_condition(side):
+    i = st.session_state[f"{side}_count"]
+    condition = next(iter(CONDITIONS))
+    st.session_state[f"{side}_condition_{i}"] = condition
+    st.session_state[f"{side}_value_{i}"] = CONDITIONS[condition]["default"]
+    st.session_state[f"{side}_count"] = i + 1
+    rule_changed()
+
+
+def remove_condition(side):
+    st.session_state[f"{side}_count"] -= 1
     rule_changed()
 
 
 def condition_inputs(side, title):
     st.subheader(title)
-    condition = st.selectbox(
-        "Условие", list(CONDITIONS), format_func=lambda key: CONDITIONS[key]["name"],
-        key=f"{side}_condition", on_change=condition_changed, args=(side,))
-    settings = CONDITIONS[condition]
-    st.number_input(settings["setting"], min_value=settings["min"], max_value=settings["max"],
-                    step=1, key=f"{side}_value", on_change=rule_changed)
+    count = st.session_state[f"{side}_count"]
+    for i in range(count):
+        condition = st.selectbox(
+            f"Условие {i + 1}", list(CONDITIONS), format_func=lambda key: CONDITIONS[key]["name"],
+            key=f"{side}_condition_{i}", on_change=condition_changed, args=(side, i))
+        settings = CONDITIONS[condition]
+        st.number_input(settings["setting"], min_value=settings["min"], max_value=settings["max"],
+                        step=1, key=f"{side}_value_{i}", on_change=rule_changed)
+    if count > 1:
+        st.radio("Как объединить условия", list(JOINS), format_func=JOINS.get,
+                 key=f"{side}_join", on_change=rule_changed)
+    add_column, remove_column = st.columns(2)
+    add_column.button("Добавить условие", key=f"{side}_add", on_click=add_condition,
+                      args=(side,), disabled=count >= MAX_CONDITIONS)
+    remove_column.button("Убрать последнее", key=f"{side}_remove", on_click=remove_condition,
+                         args=(side,), disabled=count <= 1)
 
 
 def percent(value):
@@ -94,8 +134,8 @@ def check_new_data():
 
 
 def test_rule(prices, rule, cash, fee):
-    buy_signal = condition_met(prices, *rule["buy"])
-    sell_signal = condition_met(prices, *rule["sell"])
+    buy_signal = side_signal(prices, rule["buy"])
+    sell_signal = side_signal(prices, rule["sell"])
     return run_periods(prices, buy_signal, sell_signal, cash, fee)
 
 
@@ -322,10 +362,11 @@ chart_trades = visible_trades[visible_trades["buy_date"].between(start, end)]
 
 # Средние считаем по всей истории, чтобы в начале периода они уже были известны.
 averages = {}
-for condition, value in rule.values():
-    if condition in ("above_sma", "below_sma"):
-        line = pd.Series(sma(prices["close"], value).to_numpy(), index=prices["date"])
-        averages[value] = line[start:end]
+for side in rule.values():
+    for condition, value in side["conditions"]:
+        if condition in ("above_sma", "below_sma"):
+            line = pd.Series(sma(prices["close"], value).to_numpy(), index=prices["date"])
+            averages[value] = line[start:end]
 if chart_prices.empty:
     st.write("В выбранном периоде нет торговых дней.")
 else:

@@ -24,8 +24,8 @@ def test_app_opens_with_default_rule():
 def test_rule_without_trades():
     app = start_app()
     # RSI ниже 5 на дневных ценах Сбербанка не бывает, сделок не будет.
-    app.selectbox(key="buy_condition").set_value("rsi_below").run()
-    app.number_input(key="buy_value").set_value(5).run()
+    app.selectbox(key="buy_condition_0").set_value("rsi_below").run()
+    app.number_input(key="buy_value_0").set_value(5).run()
     assert not app.exception
     assert app.metric[3].value == "0"
 
@@ -49,7 +49,7 @@ def test_check_on_new_data():
     assert not app.warning
 
     # После проверки правило изменили: нужно предупредить.
-    app.number_input(key="buy_value").set_value(50).run()
+    app.number_input(key="buy_value_0").set_value(50).run()
     assert "уже видели новые данные" in app.warning[0].value
 
 
@@ -79,7 +79,24 @@ def test_price_chart_settings():
     assert app.slider[0].max > hidden_end
 
 
+def test_several_conditions():
+    app = start_app()
+    app.button(key="buy_add").click().run()
+    assert not app.exception
+    assert app.selectbox(key="preset").value == "Своё правило"
+    app.selectbox(key="buy_condition_1").set_value("rsi_below").run()
+    app.number_input(key="buy_value_1").set_value(70).run()
+    app.radio(key="buy_join").set_value("any").run()
+    assert not app.exception
+    assert app.button(key="buy_remove").disabled is False
+
+    # Убрали второе условие: правило снова совпадает с готовым.
+    app.button(key="buy_remove").click().run()
+    assert app.selectbox(key="preset").value == "Средняя цена (SMA)"
+    assert app.button(key="buy_remove").disabled is True
+
+
 def test_changed_rule_becomes_custom():
     app = start_app()
-    app.number_input(key="buy_value").set_value(50).run()
+    app.number_input(key="buy_value_0").set_value(50).run()
     assert app.selectbox(key="preset").value == "Своё правило"
