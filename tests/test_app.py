@@ -1,6 +1,7 @@
 from datetime import date
 from pathlib import Path
 
+import pandas as pd
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
@@ -109,38 +110,54 @@ def test_changed_rule_becomes_custom():
 
 def start_app_with_downloads(monkeypatch):
     # AppTest не умеет нажимать кнопки скачивания, поэтому перехватываем их
-    # и сами собираем файлы, которые получил бы пользователь.
+    # и запоминаем, что получил бы пользователь.
     files = {}
     original = st.download_button
 
     def download_button(label, data, file_name=None, **kwargs):
-        files[file_name] = data() if callable(data) else data
+        files[file_name] = data
         return original(label, data, file_name=file_name, **kwargs)
 
     monkeypatch.setattr(st, "download_button", download_button)
     return start_app(), files
 
 
+def downloaded(files, extension):
+    return next(data for name, data in files.items() if name.endswith(extension))
+
+
+def report_text(report):
+    # Отчёт собирается функцией make_report(title, sections) только по нажатию.
+    # Текст в PDF сжат, поэтому проверяем то, что в него передаётся.
+    title, sections = report.args
+    parts = [title]
+    for heading, items in sections:
+        parts.append(heading)
+        parts += [item.to_string() if isinstance(item, pd.DataFrame) else item
+                  for item in items if not callable(item)]
+    return "\n".join(parts)
+
+
 def test_report_download(monkeypatch):
     app, files = start_app_with_downloads(monkeypatch)
     assert not app.exception
-    page = next(data for name, data in files.items() if name.endswith(".html"))
-    trades = next(data for name, data in files.items() if name.endswith(".csv"))
-
-    assert "Сбербанк (SBER)" in page
-    assert "Цена выше средней (дней в средней: 20)" in page
-    assert page.count("Plotly.newPlot") == 2
+    report = downloaded(files, ".pdf")
+    text = report_text(report)
+    assert "Сбербанк (SBER)" in text
+    assert "Цена выше средней (дней в средней: 20)" in text
     # До проверки отчёт, как и экран, не раскрывает новые данные.
-    assert "Новые данные" not in page
-
-    text = trades.decode("utf-8-sig")
-    assert text.splitlines()[0].startswith("Период;Дата покупки;Цена покупки")
     assert "Новые данные" not in text
+    pdf = report()
+    assert pdf.startswith(b"%PDF")
+    assert pdf.count(b"/Subtype /Image") == 2
+
+    trades = downloaded(files, ".csv").decode("utf-8-sig")
+    assert trades.splitlines()[0].startswith("Период;Дата покупки;Цена покупки")
+    assert "Новые данные" not in trades
 
     app.button(key="check").click().run()
     assert not app.exception
-    page = next(data for name, data in files.items() if name.endswith(".html"))
-    trades = next(data for name, data in files.items() if name.endswith(".csv"))
-    assert "Новые данные" in page
-    assert page.count("Plotly.newPlot") == 3
-    assert "Новые данные" in trades.decode("utf-8-sig")
+    report = downloaded(files, ".pdf")
+    assert "Новые данные" in report_text(report)
+    assert report().count(b"/Subtype /Image") == 3
+    assert "Новые данные" in downloaded(files, ".csv").decode("utf-8-sig")

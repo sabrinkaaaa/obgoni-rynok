@@ -1,3 +1,5 @@
+from functools import partial
+
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -5,15 +7,12 @@ import streamlit as st
 from backtest import TEST_YEARS, metrics, run_periods, split_periods
 from prices import (STOCKS, find_big_jumps, load_prices, price_file, resample_prices,
                     update_prices)
-from report import make_report
+from report import (DOWN_COLOR, HOLD_COLOR, RULE_COLOR, UP_COLOR, make_report, pdf_equity_chart,
+                    pdf_price_chart)
 from rules import (CONDITIONS, DEFAULT_PRESET, JOINS, MAX_CONDITIONS, PRESETS, side_signal,
                    sma)
 
 CUSTOM_RULE = "Своё правило"
-RULE_COLOR = "#1f6fb4"
-HOLD_COLOR = "#9a9a9a"
-UP_COLOR = "#2a9d3a"
-DOWN_COLOR = "#d1342f"
 CHART_KINDS = ["Линия", "Свечи", "Бары"]
 TIMEFRAMES = {"День": None, "Неделя": "W", "Месяц": "M", "Квартал": "Q"}
 # У Streamlit и Plotly нет перевода на русский: панель кнопок над графиком
@@ -406,14 +405,15 @@ else:
         column.caption(period_dates(period_prices))
         show_metrics([column] * 4, period_rule, period_hold)
 
-equity_figures = [equity_chart(rule_result["equity"], hold_result["equity"],
-                               "Сколько стоит счёт: старые данные")]
+equity_lines = [(rule_result["equity"], hold_result["equity"], "Сколько стоит счёт: старые данные")]
 if checked_rule is not None:
-    equity_figures.append(equity_chart(results["new"]["rule"]["equity"],
-                                       results["new"]["hold"]["equity"],
-                                       "Сколько стоит счёт: новые данные"))
-for figure in equity_figures:
-    st.plotly_chart(figure, config=CHART_CONFIG)
+    equity_lines.append((results["new"]["rule"]["equity"], results["new"]["hold"]["equity"],
+                         "Сколько стоит счёт: новые данные"))
+# Для PDF те же графики рисует matplotlib: Plotly сохраняет картинки только через Chrome.
+report_charts = []
+for rule_equity, hold_equity, title in equity_lines:
+    st.plotly_chart(equity_chart(rule_equity, hold_equity, title), config=CHART_CONFIG)
+    report_charts.append(partial(pdf_equity_chart, rule_equity, hold_equity, title))
 
 st.subheader("График цены")
 st.caption("Вид, свеча и период меняют только этот график. Правило всегда считается "
@@ -445,12 +445,13 @@ for side in rule.values():
         if condition in ("above_sma", "below_sma"):
             line = pd.Series(sma(prices["close"], value).to_numpy(), index=prices["date"])
             averages[value] = line[start:end]
-price_figure = None
 if chart_prices.empty:
     st.write("В выбранном периоде нет торговых дней.")
 else:
-    price_figure = price_chart(chart_prices, chart_trades, averages, kind, timeframe)
-    st.plotly_chart(price_figure, config=CHART_CONFIG)
+    st.plotly_chart(price_chart(chart_prices, chart_trades, averages, kind, timeframe),
+                    config=CHART_CONFIG)
+    report_charts.append(partial(pdf_price_chart, chart_prices, chart_trades, averages, kind,
+                                 TIMEFRAMES[timeframe]))
 
 st.subheader("Это правило на выбранных акциях")
 st.write("Если правило обгоняет «купил и держи» только на одной акции, это может быть "
@@ -513,7 +514,7 @@ report_sections = [
         "Решение принимается по цене закрытия, сделка проходит по цене открытия следующего дня.",
     ]),
     ("Результат", results_report),
-    ("Графики", equity_figures + ([price_figure] if price_figure is not None else [])),
+    ("Графики", report_charts),
     ("Это правило на выбранных акциях", stocks_report),
     ("Сделки", trades_report),
     ("Ограничения", [source, f"Отчёт сформирован {today:%d.%m.%Y}."]),
@@ -521,10 +522,9 @@ report_sections = [
 
 file_stem = f"obgoni_rynok_{ticker}_{today:%Y-%m-%d}"
 with downloads:
-    # Отчёт весит около 5 МБ (в него встроена библиотека графиков, чтобы он открывался
-    # без интернета), поэтому собираем его только по нажатию кнопки.
-    st.download_button("Скачать отчёт (HTML)", lambda: make_report(report_title, report_sections),
-                       file_name=f"{file_stem}.html", mime="text/html", key="download_report",
+    # Отчёт собирается около секунды (рисуются графики), поэтому только по нажатию кнопки.
+    st.download_button("Скачать отчёт (PDF)", partial(make_report, report_title, report_sections),
+                       file_name=f"{file_stem}.pdf", mime="application/pdf", key="download_report",
                        on_click="ignore")
     st.download_button("Скачать сделки (CSV для Excel)", trades_csv(trades_by_period),
                        file_name=f"{file_stem}_trades.csv", mime="text/csv",
