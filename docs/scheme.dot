@@ -1,0 +1,30 @@
+// Схема программы для отчёта. Картинка: dot -Tpng -Gdpi=200 docs/scheme.dot -o docs/scheme.png
+digraph program {
+    graph [fontname="Arial", nodesep=0.6, ranksep=0.3];
+    node [shape=box, style="rounded,filled", fillcolor="#f2f6fb", color="#1f6fb4",
+          fontname="Arial", fontsize=12, margin="0.15,0.08"];
+    edge [color="#555555", fontname="Arial", fontsize=10];
+
+    iss [label="ISS API Мосбиржи", fillcolor="#ffffff", color="#999999"];
+    prices [label="prices.py\nзагрузка и проверка цен"];
+    data [label="data/\nцены 31 акции", shape=folder, fillcolor="#ffffff", color="#999999"];
+    rules [label="rules.py\nусловия и сигналы"];
+    backtest [label="backtest.py\nсделки и метрики"];
+    app [label="app.py\nэкран Streamlit"];
+    report [label="report.py\nотчёт PDF"];
+    experiments [label="experiments.py\nрасчёты для отчёта"];
+    results [label="docs/results/\nтаблицы и графики", shape=folder, fillcolor="#ffffff", color="#999999"];
+
+    // Данные и расчёт идут сверху вниз, внизу две ветки: экран и эксперименты.
+    {rank=same; app; experiments;}
+    {rank=same; report; results;}
+
+    iss -> prices [label="HTTPS"];
+    prices -> data;
+    data -> rules;
+    rules -> backtest [label="сигналы"];
+    backtest -> app;
+    backtest -> experiments;
+    app -> report;
+    experiments -> results;
+}
