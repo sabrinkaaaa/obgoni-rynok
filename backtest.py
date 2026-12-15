@@ -78,7 +78,12 @@ def buy_and_hold(prices, cash, fee):
 
 def make_trades_table(trades):
     if not trades:
-        return pd.DataFrame(columns=TRADE_COLUMNS)
+        # Те же типы столбцов, что у непустой таблицы. Иначе фильтр по is_open
+        # на пустой таблице pandas принимает за список столбцов.
+        empty = pd.DataFrame(columns=TRADE_COLUMNS)
+        return empty.astype({"buy_date": "datetime64[ns]", "sell_date": "datetime64[ns]",
+                             "buy_price": float, "sell_price": float, "profit": float,
+                             "profit_pct": float, "is_open": bool})
     table = pd.DataFrame(trades)
     table["sell_date"] = pd.to_datetime(table["sell_date"])
     table["profit"] = table["value"] - table["cost"]
