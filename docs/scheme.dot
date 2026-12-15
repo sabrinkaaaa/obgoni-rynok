@@ -12,12 +12,13 @@ digraph program {
     backtest [label="backtest.py\nсделки и метрики"];
     app [label="app.py\nэкран Streamlit"];
     report [label="report.py\nотчёт PDF"];
+    charts [label="charts.py, charts.js\nграфики TradingView"];
     experiments [label="experiments.py\nрасчёты для отчёта"];
     results [label="docs/results/\nтаблицы и графики", shape=folder, fillcolor="#ffffff", color="#999999"];
 
     // Данные и расчёт идут сверху вниз, внизу две ветки: экран и эксперименты.
     {rank=same; app; experiments;}
-    {rank=same; report; results;}
+    {rank=same; charts; report; results;}
 
     iss -> prices [label="HTTPS"];
     prices -> data;
@@ -25,6 +26,7 @@ digraph program {
     rules -> backtest [label="сигналы"];
     backtest -> app;
     backtest -> experiments;
+    app -> charts;
     app -> report;
     experiments -> results;
 }

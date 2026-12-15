@@ -47,8 +47,8 @@ def price_chart_data(prices, trades, averages, kind, period, title):
             {"time": day(row.date), "open": row.open, "high": row.high, "low": row.low,
              "close": row.close} for row in prices.itertuples()]}
     series = [main]
-    for (days, line), color in zip(averages.items(), AVERAGE_COLORS):
-        series.append({"type": "Line", "name": f"Средняя за {days} дн.", "color": color,
+    for (name, line), color in zip(averages.items(), AVERAGE_COLORS):
+        series.append({"type": "Line", "name": name, "color": color,
                        "width": 1, "data": points(candle_line(line, period))})
 
     markers, notes = [], {}

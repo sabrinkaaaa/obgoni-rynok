@@ -6,7 +6,7 @@ import pytest
 
 from backtest import (buy_and_hold, max_drawdown, metrics, run_backtest,
                       run_periods, sharpe_ratio, split_periods)
-from rules import condition_met, side_signal
+from rules import PRESETS, condition_met, side_signal
 
 
 def make_prices(opens, closes, start="2024-01-01"):
@@ -93,6 +93,9 @@ def trades_until(result, date):
     (side("all", ("rsi_below", 30)), side("all", ("rsi_above", 70))),
     (side("all", ("above_sma", 50), ("rsi_below", 70)),
      side("any", ("below_sma", 50), ("new_low", 10))),
+    (side("all", ("short_above_long", 50)), side("all", ("short_below_long", 50))),
+    (side("all", ("below_lower_band", 20)), side("all", ("above_sma", 20))),
+    (side("all", ("winter_months", None)), side("all", ("summer_months", None))),
 ])
 def test_no_look_ahead(buy, sell):
     # Проверяем каждый день: подглядывание видно только в дни, когда правило
@@ -174,3 +177,22 @@ def test_periods_start_with_cash():
     results = run_periods(prices, buy, sell, cash=100_000, fee=0.0005)
     for period in ["old", "new"]:
         assert results[period]["rule"]["equity"].iloc[0] == 100_000
+
+
+@pytest.mark.parametrize("name", list(PRESETS))
+def test_every_preset_trades(name):
+    prices = random_prices()
+    result = run_rule(prices, PRESETS[name]["buy"], PRESETS[name]["sell"])
+    assert len(result["trades"]) > 0
+
+
+def test_sell_in_may_trades_by_calendar():
+    # Решение по закрытию первого торгового дня месяца, сделка по открытию следующего дня.
+    prices = random_prices(days=800)
+    rule = PRESETS["Продавай в мае"]
+    trades = run_rule(prices, rule["buy"], rule["sell"])["trades"]
+    closed = trades[~trades["is_open"]]
+    # История начинается 1 января, зимой: первая покупка сразу, на второй день.
+    assert trades["buy_date"].iloc[0] == pd.Timestamp("2019-01-02")
+    assert set(trades["buy_date"].iloc[1:].dt.strftime("%m-%d")) == {"11-02"}
+    assert set(closed["sell_date"].dt.strftime("%m-%d")) == {"05-02"}

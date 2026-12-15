@@ -70,8 +70,8 @@ def pdf_price_chart(prices, trades, averages, kind, period):
             # Маркеры 0 и 1 в matplotlib - чёрточки влево и вправо: открытие и закрытие бара.
             axes.scatter(prices["date"], prices["open"], marker=0, c=colors, s=20)
             axes.scatter(prices["date"], prices["close"], marker=1, c=colors, s=20)
-    for (days, line), color in zip(averages.items(), AVERAGE_COLORS):
-        axes.plot(line.index, line, color=color, linewidth=1.2, label=f"Средняя за {days} дн.")
+    for (name, line), color in zip(averages.items(), AVERAGE_COLORS):
+        axes.plot(line.index, line, color=color, linewidth=1.2, label=name)
     closed = trades[~trades["is_open"]]
     axes.scatter(trades["buy_date"], trades["buy_price"], marker="^", s=40, color=UP_COLOR,
                  edgecolors="#222222", linewidths=0.6, zorder=3, label="Покупка")

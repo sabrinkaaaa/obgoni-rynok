@@ -64,6 +64,47 @@ def test_preset_and_fee_from_dialog():
     assert app.button(key="rule_settings").label == "Правило: Пробой максимума"
 
 
+def value_inputs(app):
+    return [box.key for box in app.number_input if box.key.endswith(("_value_0", "_value_1"))]
+
+
+def test_sell_in_may_has_no_number():
+    app = start_app()
+    open_rule_settings(app)
+    app.selectbox(key="preset").set_value("Продавай в мае").run()
+    assert not app.exception
+    # У условий по дате нет настройки, поля с числом нет.
+    assert value_inputs(app) == []
+    apply_rule(app)
+    assert app.button(key="rule_settings").label == "Правило: Продавай в мае"
+    assert int(app.metric[3].value) > 0
+
+
+def test_switch_to_date_condition_and_back():
+    app = start_app()
+    open_rule_settings(app)
+    app.selectbox(key="buy_condition_0").set_value("winter_months").run()
+    assert value_inputs(app) == ["sell_value_0"]
+    app.selectbox(key="buy_condition_0").set_value("short_above_long").run()
+    assert app.number_input(key="buy_value_0").value == 50
+    apply_rule(app)
+    assert not app.exception
+    assert app.button(key="rule_settings").label == "Правило: Своё правило"
+
+
+def test_new_presets_draw_their_lines():
+    app = start_app()
+    for name in ["Пересечение средних", "Полосы Боллинджера"]:
+        open_rule_settings(app)
+        app.selectbox(key="preset").set_value(name).run()
+        apply_rule(app)
+        assert app.button(key="rule_settings").label == f"Правило: {name}"
+    # Линии правила Боллинджера попали в данные графика цены.
+    price_chart = app.get("iframe")[0].proto.srcdoc
+    assert "Нижняя полоса за 20 дн." in price_chart
+    assert "Средняя за 20 дн." in price_chart
+
+
 def stocks_table(app):
     return next(table.value for table in app.table if "Акция" in table.value.columns)
 

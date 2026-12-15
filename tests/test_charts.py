@@ -6,7 +6,7 @@ from test_report import made_up_prices, made_up_trades
 
 
 def averages_of(prices):
-    return {20: pd.Series(prices["close"].rolling(20).mean().to_numpy(), index=prices["date"])}
+    return {"Средняя за 20 дн.": pd.Series(prices["close"].rolling(20).mean().to_numpy(), index=prices["date"])}
 
 
 @pytest.mark.parametrize("kind, chart_type", [("Линия", "Line"), ("Свечи", "Candlestick"),

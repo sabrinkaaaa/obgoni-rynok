@@ -50,7 +50,7 @@ def test_report_is_pdf_with_charts():
 @pytest.mark.parametrize("period", [None, "W", "M"])
 def test_price_chart_every_kind(kind, period):
     prices = made_up_prices()
-    averages = {20: pd.Series(prices["close"].rolling(20).mean().to_numpy(), index=prices["date"])}
+    averages = {"Средняя за 20 дн.": pd.Series(prices["close"].rolling(20).mean().to_numpy(), index=prices["date"])}
     figure = pdf_price_chart(prices, made_up_trades(prices), averages, kind, period)
     labels = [text.get_text() for text in figure.axes[0].get_legend().get_texts()]
     assert "Средняя за 20 дн." in labels

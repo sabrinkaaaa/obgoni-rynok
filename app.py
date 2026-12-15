@@ -7,8 +7,8 @@ from backtest import TEST_YEARS, metrics, run_periods, split_periods
 from charts import chart_html, equity_chart_data, price_chart_data
 from prices import STOCKS, find_big_jumps, load_prices, price_file, update_prices
 from report import make_report, pdf_equity_chart, pdf_price_chart
-from rules import (CONDITIONS, DEFAULT_PRESET, JOINS, MAX_CONDITIONS, PRESETS, side_signal,
-                   sma)
+from rules import (CONDITIONS, DEFAULT_PRESET, JOINS, MAX_CONDITIONS, PRESETS, rule_lines,
+                   side_signal)
 
 CUSTOM_RULE = "Своё правило"
 CHART_KINDS = ["Линия", "Свечи", "Бары"]
@@ -55,8 +55,13 @@ def apply_preset():
 
 def current_side(side):
     count = st.session_state[f"{side}_count"]
-    conditions = [(st.session_state[f"{side}_condition_{i}"], st.session_state[f"{side}_value_{i}"])
-                  for i in range(count)]
+    conditions = []
+    for i in range(count):
+        condition = st.session_state[f"{side}_condition_{i}"]
+        # У условий по дате поля с числом нет, и Streamlit мог стереть его старое значение.
+        value = (st.session_state[f"{side}_value_{i}"] if CONDITIONS[condition]["setting"]
+                 else None)
+        conditions.append((condition, value))
     # При одном условии связка ни на что не влияет, считаем её «И». Выбор связки
     # не показан на экране, и Streamlit мог стереть его значение, поэтому get.
     join = st.session_state.get(f"{side}_join", "all") if count > 1 else "all"
@@ -104,9 +109,10 @@ def condition_inputs(side, title):
             f"Условие {i + 1}", list(CONDITIONS), format_func=lambda key: CONDITIONS[key]["name"],
             key=f"{side}_condition_{i}", on_change=condition_changed, args=(side, i))
         settings = CONDITIONS[condition]
-        value_column.number_input(settings["setting"], min_value=settings["min"],
-                                  max_value=settings["max"], step=1, key=f"{side}_value_{i}",
-                                  on_change=rule_changed)
+        if settings["setting"]:
+            value_column.number_input(settings["setting"], min_value=settings["min"],
+                                      max_value=settings["max"], step=1, key=f"{side}_value_{i}",
+                                      on_change=rule_changed)
     if count > 1:
         st.radio("Как объединить условия", list(JOINS), format_func=JOINS.get,
                  key=f"{side}_join", on_change=rule_changed, horizontal=True)
@@ -257,8 +263,11 @@ def side_text(side):
     parts = []
     for condition, value in side["conditions"]:
         settings = CONDITIONS[condition]
-        setting = settings["setting"][0].lower() + settings["setting"][1:]
-        parts.append(f"{settings['name']} ({setting}: {value})")
+        if settings["setting"]:
+            setting = settings["setting"][0].lower() + settings["setting"][1:]
+            parts.append(f"{settings['name']} ({setting}: {value})")
+        else:
+            parts.append(settings["name"])
     return (" И " if side["join"] == "all" else " ИЛИ ").join(parts)
 
 
@@ -451,13 +460,9 @@ with chart_column:
     start = end - pd.DateOffset(years=years) if years else visible_prices["date"].iloc[0]
     chart_prices = visible_prices[visible_prices["date"] >= start]
     chart_trades = visible_trades[visible_trades["buy_date"] >= start]
-    # Средние считаем по всей истории, чтобы в начале периода они уже были известны.
-    averages = {}
-    for side in rule.values():
-        for condition, value in side["conditions"]:
-            if condition in ("above_sma", "below_sma"):
-                line = pd.Series(sma(prices["close"], value).to_numpy(), index=prices["date"])
-                averages[value] = line[chart_prices["date"].iloc[0]:end]
+    # Линии считаем по всей истории, чтобы в начале периода они уже были известны.
+    lines = rule_lines(prices.set_index("date")["close"], rule)
+    averages = {name: line[chart_prices["date"].iloc[0]:end] for name, line in lines.items()}
     chart_title = f"{STOCKS[ticker]} · {TIMEFRAME_LABELS[timeframe]}"
     chart_place.iframe(chart_html(price_chart_data(chart_prices, chart_trades, averages, kind,
                                                    TIMEFRAMES[timeframe], chart_title)),

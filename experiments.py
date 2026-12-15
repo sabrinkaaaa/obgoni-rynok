@@ -148,7 +148,7 @@ def main():
     print(f"Связь мест на старых и новых данных (корреляция Спирмена): {correlation:.2f}")
 
     table = compare_rules(sber, PRESETS)
-    save(table, returns_chart(table, "Эксперимент 3. Сбербанк: три готовых правила"), "3_presets_sber")
+    save(table, returns_chart(table, "Эксперимент 3. Сбербанк: шесть готовых правил"), "3_presets_sber")
 
     rows = []
     for fee in (0, 0.0005, 0.003):
