@@ -26,19 +26,19 @@ function tickMark(time, type) {
   const [year, month, day] = dateKey(time).split("-").map(Number);
   if (type === L.TickMarkType.Year) return String(year);
   if (type === L.TickMarkType.Month) return MONTHS[month - 1];
-  return String(day);
+  return `${day} ${MONTHS[month - 1]}`;
 }
 
 // Размер задаём сами, а не через autoSize: иначе график вписывается в окно до того,
 // как окно получило размер, и вначале видна только часть периода.
 const chart = L.createChart(document.getElementById("chart"), {
   width: window.innerWidth, height: window.innerHeight,
-  layout: { background: { color: "#ffffff" }, textColor: "#131722", fontSize: 12,
+  layout: { background: { color: "#131722" }, textColor: "#b2b5be", fontSize: 12,
             attributionLogo: true },
-  grid: { vertLines: { color: "#f0f3fa" }, horzLines: { color: "#f0f3fa" } },
+  grid: { vertLines: { color: "#1e222d" }, horzLines: { color: "#1e222d" } },
   crosshair: { mode: L.CrosshairMode.Normal },
-  rightPriceScale: { borderColor: "#e0e3eb", scaleMargins: { top: 0.15, bottom: 0.08 } },
-  timeScale: { borderColor: "#e0e3eb", tickMarkFormatter: tickMark, minBarSpacing: 0.05 },
+  rightPriceScale: { borderColor: "#2a2e39", scaleMargins: { top: 0.15, bottom: 0.08 } },
+  timeScale: { borderColor: "#2a2e39", tickMarkFormatter: tickMark, minBarSpacing: 0.05 },
   localization: { locale: "ru-RU", timeFormatter: russianDate, priceFormatter: axisNumber },
 });
 
@@ -58,7 +58,8 @@ const added = DATA.series.map((item, i) => {
   series.setData(item.data);
   return { item, series };
 });
-if (DATA.markers.length) L.createSeriesMarkers(added[0].series, DATA.markers);
+// Без autoScale: false шкала цены на длинном периоде растягивалась до нуля.
+if (DATA.markers.length) L.createSeriesMarkers(added[0].series, DATA.markers, { autoScale: false });
 chart.timeScale().fitContent();
 window.addEventListener("resize", () => {
   chart.resize(window.innerWidth, window.innerHeight);
@@ -86,7 +87,7 @@ function showLegend(param) {
   if (time !== null) lines.push(`<div>${russianDate(time)}</div>`);
   for (const { item, series } of added) {
     const point = time === null ? item.data[item.data.length - 1] : param.seriesData.get(series);
-    if (point) lines.push(`<div>${item.name}: ${pointText(point, item.color || "#131722")}</div>`);
+    if (point) lines.push(`<div>${item.name}: ${pointText(point, item.color || "#d1d4dc")}</div>`);
   }
   for (const note of (time === null ? [] : DATA.notes[dateKey(time)] || [])) {
     lines.push(`<div style="color:${note.color}">${note.name} ${note.date}: ` +

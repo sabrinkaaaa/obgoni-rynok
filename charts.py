@@ -89,12 +89,13 @@ def chart_html(data):
     data_json = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     return f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"><style>
-body {{ margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif; }}
+html, body {{ overflow: hidden; }}
+body {{ margin: 0; background: #131722; font-family: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif; }}
 #chart {{ position: absolute; inset: 0; }}
-#legend {{ position: absolute; left: 12px; top: 8px; z-index: 3; font-size: 13px; color: #131722;
-           line-height: 20px; pointer-events: none; background: rgba(255, 255, 255, 0.8);
+#legend {{ position: absolute; left: 12px; top: 8px; z-index: 3; font-size: 13px; color: #d1d4dc;
+           line-height: 20px; pointer-events: none; background: rgba(19, 23, 34, 0.85);
            padding: 2px 6px; border-radius: 4px; }}
-#legend .title {{ font-size: 15px; font-weight: 600; }}
+#legend .title {{ font-size: 15px; font-weight: 600; color: #ffffff; }}
 </style></head><body>
 <div id="chart"></div><div id="legend"></div>
 <script>{LIBRARY.read_text(encoding="utf-8")}</script>

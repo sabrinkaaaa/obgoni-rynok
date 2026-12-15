@@ -1,4 +1,3 @@
-from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -17,19 +16,52 @@ def start_app():
 def test_app_opens_with_default_rule():
     app = start_app()
     assert not app.exception
-    assert app.selectbox(key="preset").value == "Средняя цена (SMA)"
+    assert app.button(key="rule_settings").label == "Правило: Средняя цена (SMA)"
     assert [metric.label for metric in app.metric] == [
         "Доходность", "Коэффициент Шарпа", "Максимальная просадка", "Число сделок"]
     assert len(app.success) + len(app.error) == 1
+    # Графики: цена и счёт на старых данных.
+    assert len(app.get("iframe")) == 2
+
+
+def open_rule_settings(app):
+    app.button(key="rule_settings").click().run()
+    assert not app.exception
+
+
+def apply_rule(app):
+    app.button(key="apply_rule").click().run()
+    assert not app.exception
 
 
 def test_rule_without_trades():
     app = start_app()
+    open_rule_settings(app)
     # RSI ниже 5 на дневных ценах Сбербанка не бывает, сделок не будет.
     app.selectbox(key="buy_condition_0").set_value("rsi_below").run()
     app.number_input(key="buy_value_0").set_value(5).run()
-    assert not app.exception
+    apply_rule(app)
     assert app.metric[3].value == "0"
+    assert app.button(key="rule_settings").label == "Правило: Своё правило"
+
+
+def test_cancel_keeps_rule():
+    app = start_app()
+    open_rule_settings(app)
+    app.number_input(key="buy_value_0").set_value(50).run()
+    app.button(key="cancel_rule").click().run()
+    assert app.button(key="rule_settings").label == "Правило: Средняя цена (SMA)"
+    assert app.metric[3].value == "126"
+
+
+def test_preset_and_fee_from_dialog():
+    app = start_app()
+    open_rule_settings(app)
+    app.selectbox(key="preset").set_value("Пробой максимума").run()
+    assert app.selectbox(key="buy_condition_0").value == "new_high"
+    app.number_input(key="fee_input").set_value(0.3).run()
+    apply_rule(app)
+    assert app.button(key="rule_settings").label == "Правило: Пробой максимума"
 
 
 def stocks_table(app):
@@ -41,8 +73,6 @@ def test_check_on_new_data():
     assert not app.warning
     assert len(stocks_table(app)) == len(STOCKS)
     assert not any(column.startswith("Новые") for column in stocks_table(app).columns)
-    # Графики: счёт на старых данных и цена.
-    assert len(app.get("iframe")) == 2
 
     app.button(key="check").click().run()
     assert not app.exception
@@ -54,42 +84,68 @@ def test_check_on_new_data():
     assert not app.warning
 
     # После проверки правило изменили: нужно предупредить.
+    open_rule_settings(app)
     app.number_input(key="buy_value_0").set_value(50).run()
+    apply_rule(app)
     assert "уже видели новые данные" in app.warning[0].value
+
+
+def open_stock_search(app):
+    app.button(key="search_stock").click().run()
+    assert not app.exception
 
 
 def test_user_chooses_stocks():
     app = start_app()
-    app.multiselect(key="tickers").set_value(["SBER", "GAZP", "LKOH"]).run()
+    open_stock_search(app)
+    app.button(key="clear_all").click().run()
+    for ticker in ["SBER", "GAZP", "LKOH"]:
+        app.checkbox(key=f"compare_{ticker}").check().run()
+    app.button(key="open_GAZP").click().run()
     assert not app.exception
     assert list(stocks_table(app)["Акция"]) == ["Сбербанк (SBER)", "Газпром (GAZP)", "Лукойл (LKOH)"]
+    # Акция на графике сменилась, в списке справа она выделена.
+    assert app.button(key="search_stock").label == "GAZP"
+    assert app.button(key="pick_GAZP").proto.type == "primary"
 
+    app.button(key="pick_LKOH").click().run()
+    assert app.button(key="search_stock").label == "LKOH"
+
+    open_stock_search(app)
     app.button(key="select_all").click().run()
-    assert app.multiselect(key="tickers").value == list(STOCKS)
+    app.button(key="open_SBER").click().run()
     assert len(stocks_table(app)) == len(STOCKS)
 
-    app.multiselect(key="tickers").set_value([]).run()
+    open_stock_search(app)
+    app.button(key="clear_all").click().run()
+    app.button(key="open_SBER").click().run()
     assert not app.exception
     assert "Акции для сравнения не выбраны." in [text.value for text in app.markdown]
 
 
+def test_stock_search_filters():
+    app = start_app()
+    open_stock_search(app)
+    app.text_input(key="search").input("газ").run()
+    opened = [button.key for button in app.button if button.key.startswith("open_")]
+    # «Сургутнефтегаз» тоже содержит «газ».
+    assert opened == ["open_GAZP", "open_SIBN", "open_SNGS"]
+
+
 def test_price_chart_settings():
     app = start_app()
-    # До проверки ползунок периода не заходит в скрытые новые данные.
-    hidden_end = app.slider[0].max
     for kind, timeframe in [("Свечи", "Неделя"), ("Бары", "Месяц"), ("Линия", "Квартал")]:
-        app.radio(key="chart_kind").set_value(kind)
-        app.radio(key="timeframe").set_value(timeframe).run()
+        app.segmented_control(key="chart_kind").set_value(kind)
+        app.segmented_control(key="timeframe").set_value(timeframe).run()
         assert not app.exception
-    app.slider[0].set_value((date(2020, 1, 1), date(2020, 6, 30))).run()
-    assert not app.exception
-
-    app.button(key="check").click().run()
-    assert app.slider[0].max > hidden_end
+    for period in ["1 год", "3 года", "5 лет", "Всё"]:
+        app.segmented_control(key="chart_period").set_value(period).run()
+        assert not app.exception
 
 
 def test_several_conditions():
     app = start_app()
+    open_rule_settings(app)
     app.button(key="buy_add").click().run()
     assert not app.exception
     assert app.selectbox(key="preset").value == "Своё правило"
@@ -107,6 +163,7 @@ def test_several_conditions():
 
 def test_changed_rule_becomes_custom():
     app = start_app()
+    open_rule_settings(app)
     app.number_input(key="buy_value_0").set_value(50).run()
     assert app.selectbox(key="preset").value == "Своё правило"
 

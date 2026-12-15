@@ -17,7 +17,7 @@ HOLD_COLOR = "#9598a1"
 UP_COLOR = "#26a69a"
 DOWN_COLOR = "#ef5350"
 # Правило может использовать до шести разных средних.
-AVERAGE_COLORS = ["#ff9800", "#ab47bc", "#795548", "#e91e63", "#00bcd4", "#607d8b"]
+AVERAGE_COLORS = ["#ff9800", "#ab47bc", "#a1887f", "#e91e63", "#00bcd4", "#90a4ae"]
 # Шрифт с русскими буквами берём из matplotlib, чтобы не хранить его в репозитории.
 FONTS_DIR = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
 

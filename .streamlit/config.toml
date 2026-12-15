@@ -4,3 +4,16 @@ gatherUsageStats = false
 # Убирает английское меню разработчика и кнопку Deploy в правом верхнем углу.
 [client]
 toolbarMode = "minimal"
+
+# Тёмная тема в цветах TradingView, как у графиков.
+[theme]
+base = "dark"
+primaryColor = "#2962ff"
+backgroundColor = "#131722"
+secondaryBackgroundColor = "#1e222d"
+textColor = "#d1d4dc"
+borderColor = "#2a2e39"
+greenColor = "#26a69a"
+redColor = "#ef5350"
+baseRadius = "6px"
+paddingTop = "1.5rem"
