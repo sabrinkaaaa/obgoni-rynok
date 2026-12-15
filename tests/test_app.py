@@ -2,6 +2,8 @@ from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
 
+from prices import STOCKS
+
 APP = str(Path(__file__).parent.parent / "app.py")
 
 
@@ -34,7 +36,7 @@ def stocks_table(app):
 def test_check_on_new_data():
     app = start_app()
     assert not app.warning
-    assert len(stocks_table(app)) == 12
+    assert len(stocks_table(app)) == len(STOCKS)
     assert not any(column.startswith("Новые") for column in stocks_table(app).columns)
 
     app.button(key="check").click().run()
