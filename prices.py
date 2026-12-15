@@ -113,6 +113,16 @@ def find_big_jumps(prices):
     return list(prices.loc[change > MAX_DAILY_CHANGE, "date"].dt.date)
 
 
+def resample_prices(prices, period):
+    # Свеча за неделю или месяц собирается из дневных: открытие первого дня,
+    # закрытие последнего, максимум и минимум за все дни. period: "W", "M" или "Q".
+    groups = prices.groupby(prices["date"].dt.to_period(period))
+    candles = groups.agg(open=("open", "first"), high=("high", "max"),
+                         low=("low", "min"), close=("close", "last"))
+    candles.insert(0, "date", candles.index.to_timestamp())
+    return candles.reset_index(drop=True)
+
+
 def price_file(ticker):
     return DATA_DIR / f"{ticker}_daily.csv"
 

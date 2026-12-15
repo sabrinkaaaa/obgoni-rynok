@@ -2,7 +2,7 @@ import pandas as pd
 import pytest
 
 import prices as prices_module
-from prices import check_prices, find_big_jumps
+from prices import check_prices, find_big_jumps, resample_prices
 
 
 def make_prices(closes, dates=None):
@@ -47,6 +47,26 @@ def test_zero_price():
 def test_big_jump_found():
     prices = make_prices([100.0, 101.0, 1.0, 1.1])
     assert find_big_jumps(prices) == [pd.Timestamp("2024-01-03").date()]
+
+
+def test_weekly_candles():
+    # Пн 01.01.2024 - пт 05.01.2024 и пн 08.01.2024 - вт 09.01.2024: две недели.
+    dates = ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05",
+             "2024-01-08", "2024-01-09"]
+    prices = pd.DataFrame({
+        "date": pd.to_datetime(dates),
+        "open": [10.0, 11.0, 12.0, 13.0, 14.0, 20.0, 21.0],
+        "high": [10.5, 15.0, 12.5, 13.5, 14.5, 22.0, 21.5],
+        "low": [9.5, 10.5, 8.0, 12.5, 13.5, 19.0, 20.5],
+        "close": [10.2, 11.2, 12.2, 13.2, 14.2, 20.2, 21.2],
+        "volume": 1000,
+    })
+    weeks = resample_prices(prices, "W")
+    assert list(weeks["date"]) == [pd.Timestamp("2024-01-01"), pd.Timestamp("2024-01-08")]
+    assert list(weeks["open"]) == [10.0, 20.0]
+    assert list(weeks["high"]) == [15.0, 22.0]
+    assert list(weeks["low"]) == [8.0, 19.0]
+    assert list(weeks["close"]) == [14.2, 21.2]
 
 
 def test_download_reads_all_pages(monkeypatch):
