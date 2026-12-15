@@ -352,7 +352,7 @@ if update_clicked:
         st.error(f"{error} Пока используются сохранённые цены.")
 
 if not price_file(ticker).exists():
-    st.error("Сохранённых цен для этой акции нет. Нажмите «Обновить цены с биржи».")
+    st.error("Сохранённых цен для этой акции нет. Нажмите «Обновить цены».")
     st.stop()
 
 prices = read_prices(ticker)
